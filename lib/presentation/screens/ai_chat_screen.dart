@@ -21,7 +21,8 @@ class _AiChatScreenState extends State<AiChatScreen> {
     'كيف أحدد وقف الخسارة المناسب؟',
     'ما هو نموذج القاع المزدوج؟',
     'اشرح لي مؤشر RSI وكيفية قراءته',
-    'ما هي قاعدة إدارة رأس المال 2%؟',
+    'ما هي استراتيجية إدارة رأس المال 2%؟',
+    'ما الفرق بين العرض والطلب والدعوم؟',
   ];
 
   void _sendMessage(String text) {
@@ -53,7 +54,18 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('مساعد التداول الذكي (AI Coach)'),
+        title: Row(
+          children: [
+            Image.asset(
+              'assets/images/ic_ai_rebote_chat.webp',
+              width: 30,
+              height: 30,
+              errorBuilder: (_, __, ___) => const Icon(Icons.smart_toy_rounded, color: AppTheme.primary, size: 24),
+            ),
+            const SizedBox(width: 10),
+            const Text('مساعد التداول الذكي'),
+          ],
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.delete_outline_rounded),
@@ -78,7 +90,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     child: ActionChip(
                       backgroundColor: AppTheme.surfaceLight,
                       side: const BorderSide(color: AppTheme.border),
-                      label: Text(p, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11.5)),
+                      label: Text(p, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.w600)),
                       onPressed: () => _sendMessage(p),
                     ),
                   );
@@ -103,7 +115,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
           // Typing Indicator
           if (chat.isSending)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
               child: Row(
                 children: [
                   const SizedBox(
@@ -112,8 +124,8 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primary),
                   ),
                   const SizedBox(width: 10),
-                  Text(
-                    'الذكاء الاصطناعي يكتب الرد...',
+                  const Text(
+                    'المساعد الذكي يحلل ويكتب الرد...',
                     style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
                   ),
                 ],
@@ -139,10 +151,10 @@ class _AiChatScreenState extends State<AiChatScreen> {
                       ),
                       child: TextField(
                         controller: _textController,
-                        style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+                        style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13.5),
                         decoration: const InputDecoration(
-                          hintText: 'اسأل مساعد التداول عن أي شارت أو استراتيجية...',
-                          hintStyle: TextStyle(color: AppTheme.textMuted, fontSize: 13),
+                          hintText: 'اسأل عن استراتيجيات التداول، الشموع، أو إدارة الصفقات...',
+                          hintStyle: TextStyle(color: AppTheme.textMuted, fontSize: 12.5),
                           border: InputBorder.none,
                           contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                         ),
@@ -180,13 +192,11 @@ class _AiChatScreenState extends State<AiChatScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (!isUser) ...[
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppTheme.primary.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.smart_toy_rounded, color: AppTheme.primary, size: 18),
+            Image.asset(
+              'assets/images/ic_ai_rebote_chat.webp',
+              width: 28,
+              height: 28,
+              errorBuilder: (_, __, ___) => const Icon(Icons.smart_toy_rounded, color: AppTheme.primary, size: 24),
             ),
             const SizedBox(width: 8),
           ],
@@ -200,7 +210,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                   bottomLeft: !isUser ? const Radius.circular(4) : const Radius.circular(16),
                 ),
                 border: Border.all(
-                  color: isUser ? AppTheme.primary.withOpacity(0.3) : AppTheme.border,
+                  color: isUser ? AppTheme.primary.withValues(alpha: 0.3) : AppTheme.border,
                 ),
               ),
               child: Column(
@@ -208,7 +218,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                 children: [
                   Text(
                     msg.content,
-                    style: TextStyle(
+                    style: const TextStyle(
                       color: AppTheme.textPrimary,
                       fontSize: 13.5,
                       height: 1.45,
@@ -226,7 +236,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
           if (isUser) ...[
             const SizedBox(width: 8),
             Container(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
                 color: AppTheme.surfaceLight,
                 borderRadius: BorderRadius.circular(10),

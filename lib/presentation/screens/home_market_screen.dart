@@ -21,22 +21,42 @@ class HomeMarketScreen extends StatelessWidget {
         title: Row(
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(10),
               child: Image.asset(
                 'assets/icon/app_icon.png',
-                width: 32,
-                height: 32,
+                width: 36,
+                height: 36,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const Icon(Icons.candlestick_chart_rounded, color: AppTheme.primary, size: 24),
+                errorBuilder: (_, __, ___) => const Icon(Icons.candlestick_chart_rounded, color: AppTheme.primary, size: 28),
               ),
             ),
-            const SizedBox(width: 10),
-            const Text('AI TRADEX TRADING'),
+            const SizedBox(width: 12),
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'AI TRADEX TRADING',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                Text(
+                  'تحليل الشارت والذكاء الاصطناعي',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const Icon(Icons.refresh_rounded, color: AppTheme.textPrimary),
             onPressed: () => market.refreshPrices(),
             tooltip: 'تحديث الأسعار',
           ),
@@ -48,65 +68,82 @@ class HomeMarketScreen extends StatelessWidget {
         onRefresh: () => market.loadMarketData(),
         child: CustomScrollView(
           slivers: [
-            // Top Overview Card
+            // PRO VIP Banner
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF131D2D), Color(0xFF17243B)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppTheme.primary.withOpacity(0.3), width: 1),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppTheme.primary.withOpacity(0.08),
-                        blurRadius: 16,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Stack(
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'حالة السوق والذكاء الاصطناعي',
-                            style: TextStyle(
-                              color: AppTheme.textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
+                      Container(
+                        height: 120,
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF141F36), Color(0xFF0F1726)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: AppTheme.primary.withOpacity(0.2),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Row(
-                              children: [
-                                CircleAvatar(radius: 3, backgroundColor: AppTheme.primary),
-                                SizedBox(width: 5),
-                                Text(
-                                  'مباشر',
-                                  style: TextStyle(color: AppTheme.primary, fontSize: 11, fontWeight: FontWeight.w700),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                          border: Border.all(color: AppTheme.primary.withValues(alpha: 0.3), width: 1.5),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
                       ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'أسعار لحظية مباشرة من Binance و Yahoo Finance مع ربط فوري بمحرك TradingView و OpenAI.',
-                        style: TextStyle(color: AppTheme.textSecondary, fontSize: 12.5, height: 1.4),
+                      Positioned(
+                        right: -10,
+                        bottom: -10,
+                        child: Opacity(
+                          opacity: 0.85,
+                          child: Image.asset(
+                            'assets/images/pro_banner.png',
+                            height: 130,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const SizedBox(),
+                          ),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: Padding(
+                          padding: const EdgeInsets.all(18.0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.primary,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: const Text(
+                                  'PRO UNLOCKED ⚡',
+                                  style: TextStyle(
+                                    color: Colors.black,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                'محرك التداول الذكي مفعّل',
+                                style: TextStyle(
+                                  color: AppTheme.textPrimary,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'تغذية حية مباشرة للشموع مع إشارات الذكاء الاصطناعي',
+                                style: TextStyle(
+                                  color: AppTheme.textSecondary,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -119,7 +156,7 @@ class HomeMarketScreen extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0),
                 child: Container(
-                  height: 48,
+                  height: 46,
                   decoration: BoxDecoration(
                     color: AppTheme.surface,
                     borderRadius: BorderRadius.circular(14),
@@ -127,13 +164,13 @@ class HomeMarketScreen extends StatelessWidget {
                   ),
                   child: TextField(
                     onChanged: (val) => market.setSearchQuery(val),
-                    style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+                    style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13.5),
                     decoration: const InputDecoration(
-                      hintText: 'ابحث عن زوج أو عملة (مثال: BTC, XAU, EUR)...',
+                      hintText: 'ابحث عن زوج (مثال: BTC, ETH, XAU, EUR)...',
                       hintStyle: TextStyle(color: AppTheme.textMuted, fontSize: 13),
                       prefixIcon: Icon(Icons.search_rounded, color: AppTheme.textSecondary, size: 20),
                       border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(vertical: 12),
+                      contentPadding: EdgeInsets.symmetric(vertical: 11),
                     ),
                   ),
                 ),
@@ -144,16 +181,19 @@ class HomeMarketScreen extends StatelessWidget {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-                child: Row(
-                  children: [
-                    _buildFilterChip(context, 'الكل', MarketFilter.all, market),
-                    const SizedBox(width: 8),
-                    _buildFilterChip(context, 'العملات الرقمية', MarketFilter.cryptos, market),
-                    const SizedBox(width: 8),
-                    _buildFilterChip(context, 'المعادن والسلع', MarketFilter.commodities, market),
-                    const SizedBox(width: 8),
-                    _buildFilterChip(context, 'الفوركس', MarketFilter.forex, market),
-                  ],
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _buildFilterChip(context, 'الكل', MarketFilter.all, market),
+                      const SizedBox(width: 8),
+                      _buildFilterChip(context, 'العملات الرقمية', MarketFilter.cryptos, market),
+                      const SizedBox(width: 8),
+                      _buildFilterChip(context, 'الذهب والمعادن', MarketFilter.commodities, market),
+                      const SizedBox(width: 8),
+                      _buildFilterChip(context, 'الفوركس', MarketFilter.forex, market),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -162,7 +202,14 @@ class HomeMarketScreen extends StatelessWidget {
             if (market.isLoading && market.filteredItems.isEmpty)
               const SliverFillRemaining(
                 child: Center(
-                  child: CircularProgressIndicator(color: AppTheme.primary),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      CircularProgressIndicator(color: AppTheme.primary),
+                      SizedBox(height: 14),
+                      Text('جاري سحب الأسعار المباشرة من البورصات...', style: TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+                    ],
+                  ),
                 ),
               )
             else if (market.filteredItems.isEmpty)
@@ -176,7 +223,7 @@ class HomeMarketScreen extends StatelessWidget {
               )
             else
               SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
+                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
                 sliver: SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
@@ -199,20 +246,21 @@ class HomeMarketScreen extends StatelessWidget {
       onTap: () => market.setFilter(filter),
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
           color: isSelected ? AppTheme.primary : AppTheme.surface,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: isSelected ? AppTheme.primary : AppTheme.border,
+            width: isSelected ? 1.5 : 1,
           ),
         ),
         child: Text(
           title,
           style: TextStyle(
             color: isSelected ? Colors.black : AppTheme.textSecondary,
-            fontSize: 12,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+            fontSize: 12.5,
+            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
           ),
         ),
       ),
@@ -226,12 +274,24 @@ class HomeMarketScreen extends StatelessWidget {
     SettingsProvider settings,
   ) {
     final isFav = settings.isFavorite(item.symbol);
+    final isPositive = item.isPositive;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.border, width: 1),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isPositive ? AppTheme.primary.withValues(alpha: 0.15) : AppTheme.danger.withValues(alpha: 0.15),
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.2),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -247,16 +307,28 @@ class HomeMarketScreen extends StatelessWidget {
           );
         },
         leading: Container(
-          width: 44,
-          height: 44,
+          width: 46,
+          height: 46,
           decoration: BoxDecoration(
-            color: AppTheme.surfaceLight,
-            borderRadius: BorderRadius.circular(12),
+            gradient: LinearGradient(
+              colors: [
+                AppTheme.surfaceLight,
+                AppTheme.surface,
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppTheme.border),
           ),
           child: Center(
             child: Text(
-              item.name.isNotEmpty ? item.name.substring(0, item.name.length > 3 ? 3 : item.name.length) : '—',
-              style: const TextStyle(color: AppTheme.primary, fontWeight: FontWeight.w800, fontSize: 13),
+              item.name.isNotEmpty ? item.name.substring(0, item.name.length > 4 ? 4 : item.name.length) : '—',
+              style: TextStyle(
+                color: isPositive ? AppTheme.primary : AppTheme.danger,
+                fontWeight: FontWeight.w900,
+                fontSize: 12,
+              ),
             ),
           ),
         ),
@@ -264,7 +336,7 @@ class HomeMarketScreen extends StatelessWidget {
           children: [
             Text(
               item.name,
-              style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w700, fontSize: 15),
+              style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w800, fontSize: 15),
             ),
             const SizedBox(width: 8),
             Container(
@@ -275,7 +347,7 @@ class HomeMarketScreen extends StatelessWidget {
               ),
               child: Text(
                 item.category,
-                style: const TextStyle(color: AppTheme.textMuted, fontSize: 10, fontWeight: FontWeight.w600),
+                style: const TextStyle(color: AppTheme.textMuted, fontSize: 10, fontWeight: FontWeight.w700),
               ),
             ),
             const Spacer(),
@@ -284,14 +356,25 @@ class HomeMarketScreen extends StatelessWidget {
               child: Icon(
                 isFav ? Icons.star_rounded : Icons.star_border_rounded,
                 color: isFav ? AppTheme.warning : AppTheme.textMuted,
-                size: 18,
+                size: 20,
               ),
             ),
           ],
         ),
-        subtitle: Text(
-          item.symbol,
-          style: const TextStyle(color: AppTheme.textMuted, fontSize: 12),
+        subtitle: Row(
+          children: [
+            Text(
+              item.symbol,
+              style: const TextStyle(color: AppTheme.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(width: 8),
+            const Icon(Icons.touch_app_rounded, color: AppTheme.textMuted, size: 12),
+            const SizedBox(width: 2),
+            const Text(
+              'عرض الشارت',
+              style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
+            ),
+          ],
         ),
         trailing: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -301,24 +384,24 @@ class HomeMarketScreen extends StatelessWidget {
               '\$${currencyFormat.format(item.currentPrice)}',
               style: const TextStyle(
                 color: AppTheme.textPrimary,
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                fontSize: 15.5,
                 fontFamily: 'monospace',
               ),
             ),
             const SizedBox(height: 4),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: item.isPositive ? AppTheme.primary.withOpacity(0.15) : AppTheme.danger.withOpacity(0.15),
+                color: isPositive ? AppTheme.primary.withValues(alpha: 0.15) : AppTheme.danger.withValues(alpha: 0.15),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                '${item.isPositive ? '+' : ''}${item.priceChangePercent24h.toStringAsFixed(2)}%',
+                '${isPositive ? '+' : ''}${item.priceChangePercent24h.toStringAsFixed(2)}%',
                 style: TextStyle(
-                  color: item.isPositive ? AppTheme.primary : AppTheme.danger,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 11,
+                  color: isPositive ? AppTheme.primary : AppTheme.danger,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 11.5,
                 ),
               ),
             ),

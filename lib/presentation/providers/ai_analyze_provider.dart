@@ -11,7 +11,7 @@ class AiAnalyzeProvider extends ChangeNotifier {
   AiAnalysisResult? _analysisResult;
   bool _isAnalyzing = false;
   String _selectedCategory = 'Crypto';
-  String _selectedTimeframe = '1h';
+  String _selectedTimeframe = '15m-1h';
   String? _errorMessage;
 
   Uint8List? get selectedImageBytes => _selectedImageBytes;

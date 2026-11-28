@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
-import 'home_market_screen.dart';
-import 'signals_screen.dart';
-import 'ai_analyze_screen.dart';
+import 'analyze_screen.dart';
+import 'charts_screen.dart';
 import 'ai_chat_screen.dart';
+import 'signals_screen.dart';
 import 'converter_screen.dart';
+import 'home_market_screen.dart';
 import 'settings_screen.dart';
 
 class MainScreen extends StatefulWidget {
@@ -15,48 +16,74 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
-  int _currentIndex = 0;
+  // Default to Tab 1 (الرسوم البيانية) or Tab 0 (تحليل) as in the screenshots
+  int _currentIndex = 1; // Charts tab by default like Screenshot 1
 
   final List<Widget> _screens = const [
-    HomeMarketScreen(),
-    SignalsScreen(),
-    AiAnalyzeScreen(),
-    AiChatScreen(),
-    MoreToolsScreen(),
+    AnalyzeScreen(),       // 0: تحليل (Screenshot 2)
+    ChartsScreen(),        // 1: الرسوم البيانية (Screenshot 1)
+    AiChatScreen(),        // 2: محادثة الذكاء
+    SignalsScreen(),       // 3: الإشارات
+    ConverterScreen(),     // 4: محول العملات
+    MoreToolsScreen(),     // 5: المزيد
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Colors.black,
       body: IndexedStack(
         index: _currentIndex,
         children: _screens,
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.show_chart_rounded),
-            label: 'الأسواق',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.bolt_rounded),
-            label: 'إشارات AI',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.document_scanner_rounded),
-            label: 'تحليل الشارت',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.smart_toy_rounded),
-            label: 'مساعد AI',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.grid_view_rounded),
-            label: 'المزيد',
-          ),
-        ],
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: Color(0xFF0A0A0A),
+          border: Border(top: BorderSide(color: Color(0xFF1F1F1F), width: 1)),
+        ),
+        child: BottomNavigationBar(
+          currentIndex: _currentIndex,
+          onTap: (index) => setState(() => _currentIndex = index),
+          backgroundColor: const Color(0xFF0A0A0A),
+          selectedItemColor: AppTheme.gold,
+          unselectedItemColor: const Color(0xFF6B6B6B),
+          type: BottomNavigationBarType.fixed,
+          elevation: 0,
+          selectedFontSize: 11,
+          unselectedFontSize: 10.5,
+          items: const [
+            BottomNavigationBarItem(
+              icon: Icon(Icons.document_scanner_outlined, size: 22),
+              activeIcon: Icon(Icons.document_scanner_rounded, size: 23),
+              label: 'تحليل',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.candlestick_chart_outlined, size: 22),
+              activeIcon: Icon(Icons.candlestick_chart_rounded, size: 23),
+              label: 'الرسوم البيانية',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.chat_bubble_outline_rounded, size: 22),
+              activeIcon: Icon(Icons.chat_bubble_rounded, size: 23),
+              label: 'محادثة الذكاء',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.podcasts_outlined, size: 22),
+              activeIcon: Icon(Icons.podcasts_rounded, size: 23),
+              label: 'الإشارات',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.swap_horiz_rounded, size: 22),
+              activeIcon: Icon(Icons.swap_horizontal_circle_rounded, size: 23),
+              label: 'محول العملات',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.more_horiz_rounded, size: 22),
+              activeIcon: Icon(Icons.more_horiz_rounded, size: 23),
+              label: 'المزيد',
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -68,25 +95,27 @@ class MoreToolsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text('أدوات إضافية والإعدادات'),
+        backgroundColor: Colors.black,
+        title: const Text('المزيد من الأدوات والتفضيلات'),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _buildToolTile(
+          _buildOptionTile(
             context,
-            icon: Icons.currency_exchange_rounded,
-            title: 'محول العملات اللحظي',
-            subtitle: 'تحويل فوري بين العملات العالمية والعربية بأسعار رسمية حية',
-            destination: const ConverterScreen(),
+            icon: Icons.show_chart_rounded,
+            title: 'قائمة الأسعار المباشرة الكاملة',
+            subtitle: 'استعراض كل أزواج الكريبتو والمعادن والفوركس الحية',
+            destination: const HomeMarketScreen(),
           ),
           const SizedBox(height: 12),
-          _buildToolTile(
+          _buildOptionTile(
             context,
             icon: Icons.tune_rounded,
-            title: 'إعدادات ومفتاح API',
-            subtitle: 'ربط مفتاح OpenAI وإدارة التفضيلات والنسخ الاحتياطي',
+            title: 'إعدادات نموذج الذكاء الاصطناعي (AI Keys)',
+            subtitle: 'ربط مفتاح OpenAI GPT-4o أو Google Gemini 1.5 Pro للتحليل الخارق',
             destination: const SettingsScreen(),
           ),
         ],
@@ -94,7 +123,7 @@ class MoreToolsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildToolTile(
+  Widget _buildOptionTile(
     BuildContext context, {
     required IconData icon,
     required String title,
@@ -103,9 +132,9 @@ class MoreToolsScreen extends StatelessWidget {
   }) {
     return Container(
       decoration: BoxDecoration(
-        color: AppTheme.surface,
+        color: const Color(0xFF121212),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.border),
+        border: Border.all(color: const Color(0xFF242424)),
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -115,14 +144,14 @@ class MoreToolsScreen extends StatelessWidget {
         leading: Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: AppTheme.primary.withOpacity(0.12),
+            color: AppTheme.gold.withValues(alpha: 0.15),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Icon(icon, color: AppTheme.primary, size: 24),
+          child: Icon(icon, color: AppTheme.gold, size: 24),
         ),
-        title: Text(title, style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w700, fontSize: 15)),
-        subtitle: Text(subtitle, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
-        trailing: const Icon(Icons.arrow_forward_ios_rounded, color: AppTheme.textMuted, size: 16),
+        title: Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14.5)),
+        subtitle: Text(subtitle, style: const TextStyle(color: Color(0xFF888888), fontSize: 12)),
+        trailing: const Icon(Icons.arrow_forward_ios_rounded, color: Color(0xFF555555), size: 16),
       ),
     );
   }

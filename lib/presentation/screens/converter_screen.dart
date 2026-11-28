@@ -140,7 +140,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
                     decoration: BoxDecoration(
                       color: AppTheme.surfaceLight,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppTheme.primary.withOpacity(0.3)),
+                      border: Border.all(color: AppTheme.primary.withValues(alpha: 0.3)),
                     ),
                     child: Column(
                       children: [
@@ -182,7 +182,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
 
   Widget _buildCurrencyDropdown(String label, String value, ValueChanged<String?> onChanged) {
     return DropdownButtonFormField<String>(
-      value: value,
+      initialValue: value,
       dropdownColor: AppTheme.surfaceLight,
       decoration: InputDecoration(
         labelText: label,

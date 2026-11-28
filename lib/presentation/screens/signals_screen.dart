@@ -130,7 +130,7 @@ class _SignalsScreenState extends State<SignalsScreen> {
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: isBuy ? AppTheme.primary.withOpacity(0.3) : AppTheme.danger.withOpacity(0.3),
+          color: isBuy ? AppTheme.primary.withValues(alpha: 0.3) : AppTheme.danger.withValues(alpha: 0.3),
           width: 1.2,
         ),
       ),

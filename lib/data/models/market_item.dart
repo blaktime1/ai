@@ -40,7 +40,7 @@ class MarketItem {
 
   factory MarketItem.fromCoinGecko(Map<String, dynamic> json) {
     return MarketItem(
-      symbol: (json['symbol'] ?? '').toString().toUpperCase() + 'USDT',
+      symbol: '${(json['symbol'] ?? '').toString().toUpperCase()}USDT',
       name: json['name'] ?? '',
       currentPrice: (json['current_price'] is num) ? (json['current_price'] as num).toDouble() : 0.0,
       priceChangePercent24h: (json['price_change_percentage_24h'] is num) ? (json['price_change_percentage_24h'] as num).toDouble() : 0.0,

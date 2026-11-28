@@ -1,17 +1,23 @@
+import '../services/technical_analysis_engine.dart';
+
 class AiAnalysisResult {
   final String symbol;
   final PrimarySignal primarySignal;
   final CounterTrade counterTrade;
   final String aiRecommendation;
+  final TechnicalIndicators? indicators;
+  final double currentPrice;
 
   AiAnalysisResult({
     required this.symbol,
     required this.primarySignal,
     required this.counterTrade,
     required this.aiRecommendation,
+    this.indicators,
+    this.currentPrice = 0.0,
   });
 
-  factory AiAnalysisResult.fromJson(Map<String, dynamic> json) {
+  factory AiAnalysisResult.fromJson(Map<String, dynamic> json, {TechnicalIndicators? indicators, double? currentPrice}) {
     return AiAnalysisResult(
       symbol: json['symbol'] ?? 'UNKNOWN',
       primarySignal: PrimarySignal.fromJson(json['primarySignal'] ?? {}),
@@ -19,6 +25,8 @@ class AiAnalysisResult {
       aiRecommendation: (json['aiRecommendation'] is Map) 
           ? (json['aiRecommendation']['text'] ?? '') 
           : (json['aiRecommendation']?.toString() ?? ''),
+      indicators: indicators,
+      currentPrice: currentPrice ?? 0.0,
     );
   }
 }

@@ -38,13 +38,15 @@ jobs:
         run: flutter test
 
       - name: Build Android Release APK
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/AI-Tradex-Trading-v1.0.apk
 
       - name: Upload APK to Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: AI-Tradex-Release-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/AI-Tradex-Trading-v1.0.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -54,21 +56,29 @@ jobs:
         with:
           tag_name: v1.0.0-${{ github.run_number }}
           name: AI Tradex Trading v1.0.0 (Build ${{ github.run_number }})
+          draft: false
+          prerelease: false
           body: |
-            ## 🚀 إصدار تطبيق AI TRADEX TRADING
+            ## 🚀 إصدار تطبيق AI TRADEX TRADING (النسخة الكاملة للذكاء الاصطناعي)
             
             تم تجميع وبناء ملف الـ APK بنجاح وبشكل آلي عبر خوادم GitHub Actions السحابية.
             
-            ### 📱 ما يحتويه الإصدار:
-            - أيقونة التطبيق الرسمية الجديدة (AI TRADEX TRADING).
-            - أسعار حية مباشرة من Binance و Yahoo Finance.
-            - رسوم بيانية تفاعلية من TradingView.
-            - محرك تحليل الشارت بالرؤية الحاسوبية (Vision AI).
-            - إشارات التداول المحسوبة من الشموع اليابانية.
-            - مساعد التداول الذكي ومحول العملات.
+            ### 📱 الميزات الحصرية في هذا الإصدار:
+            - **مطابقة كاملة لتصميم الشاشات 1 و 2** (الأسود الفخم والذهبي الملكي).
+            - **محرك تحليل الذكاء الاصطناعي المؤسسي (Deep AI Technical Analysis):**
+              - حسابات كمية دقيقة لمؤشرات RSI 14، MACD، بولنجر باندز، ATR، المتوسطات المتحركة EMA 9/21 و SMA 50/200.
+              - رصد كتل أوامر الحيتان (Order Blocks) وفجوات القيمة العادلة (FVG) وفق مفاهيم Smart Money Concepts (SMC).
+              - حساب مستويات الفيبوناتشي الذهبية (Golden Pocket 0.618).
+              - توليد نطاق الدخول (Entry Zone)، وقف الخسارة (Stop Loss)، و 3 أهداف ربحية (TP1, TP2, TP3).
+              - خطة تحوط معاكسة تلقائية (Counter-Trade Hedge).
+            - **شارت تفاعلي مباشر من TradingView مع محول فوري للأزواج.**
+            - **تحليل لقطات الشاشة بالرؤية الحاسوبية (Chart Vision AI).**
+            - **محول العملات الحي والأسعار اللحظية.**
             
-            ### 📥 التحميل:
-            قم بتحميل ملف `app-release.apk` المرفق أدناه وتثبيته مباشرة على هاتفك الأندرويد.
-          files: build/app/outputs/flutter-apk/app-release.apk
+            ### 📥 التحميل والتثبيت:
+            قم بتحميل ملف `AI-Tradex-Trading-v1.0.apk` المرفق أدناه وتثبيته مباشرة على هاتفك الأندرويد.
+          files: |
+            build/app/outputs/flutter-apk/AI-Tradex-Trading-v1.0.apk
+            build/app/outputs/flutter-apk/app-release.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -96,7 +96,7 @@ class MarketDataService {
   }
 
   /// Fetch OHLC Candlestick data from Binance for Technical Analysis
-  Future<List<CandleData>> fetchBinanceKlines(String symbol, {String interval = '15m', int limit = 12}) async {
+  Future<List<CandleData>> fetchBinanceKlines(String symbol, {String interval = '15m', int limit = 30}) async {
     try {
       final uri = Uri.parse('${ApiConstants.binanceKlines}?symbol=$symbol&interval=$interval&limit=$limit');
       final response = await _client.get(uri).timeout(const Duration(seconds: 8));
@@ -104,10 +104,88 @@ class MarketDataService {
         final List<dynamic> rawKlines = json.decode(response.body);
         return rawKlines.map((item) => CandleData.fromBinanceList(item)).toList();
       }
-    } catch (e) {
-      // Return empty list
-    }
+    } catch (_) {}
     return [];
+  }
+
+  /// Fetch OHLC Candlestick data from Yahoo Finance (Gold, Silver, Forex, Indices)
+  Future<List<CandleData>> fetchYahooKlines(String yahooSymbol, {String interval = '15m', String range = '5d'}) async {
+    try {
+      final uri = Uri.parse('${ApiConstants.yahooChartBase}/$yahooSymbol?interval=$interval&range=$range');
+      final response = await _client.get(uri, headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      }).timeout(const Duration(seconds: 8));
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        final result = data['chart']?['result']?[0];
+        if (result != null) {
+          final timestamps = (result['timestamp'] as List<dynamic>?) ?? [];
+          final quotes = result['indicators']?['quote']?[0];
+          if (quotes != null && timestamps.isNotEmpty) {
+            final opens = quotes['open'] as List<dynamic>? ?? [];
+            final highs = quotes['high'] as List<dynamic>? ?? [];
+            final lows = quotes['low'] as List<dynamic>? ?? [];
+            final closes = quotes['close'] as List<dynamic>? ?? [];
+            final volumes = quotes['volume'] as List<dynamic>? ?? [];
+
+            final List<CandleData> candles = [];
+            for (int i = 0; i < timestamps.length; i++) {
+              if (i < opens.length && i < highs.length && i < lows.length && i < closes.length) {
+                final o = opens[i];
+                final h = highs[i];
+                final l = lows[i];
+                final c = closes[i];
+                if (o != null && h != null && l != null && c != null) {
+                  candles.add(CandleData(
+                    openTime: (timestamps[i] is int) ? (timestamps[i] * 1000) : 0,
+                    open: (o as num).toDouble(),
+                    high: (h as num).toDouble(),
+                    low: (l as num).toDouble(),
+                    close: (c as num).toDouble(),
+                    volume: (i < volumes.length && volumes[i] != null) ? (volumes[i] as num).toDouble() : 0.0,
+                  ));
+                }
+              }
+            }
+            if (candles.isNotEmpty) {
+              return candles.length > 40 ? candles.sublist(candles.length - 40) : candles;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// Unified fetcher: intelligently determines data source (Binance vs Yahoo)
+  Future<List<CandleData>> fetchCandlesForSymbol(String symbol, {String interval = '15m'}) async {
+    final clean = symbol.toUpperCase().replaceAll('/', '');
+    if (clean.endsWith('USDT') || clean == 'BTC' || clean == 'ETH' || clean == 'SOL') {
+      final binanceSymbol = clean.endsWith('USDT') ? clean : '${clean}USDT';
+      final candles = await fetchBinanceKlines(binanceSymbol, interval: interval, limit: 35);
+      if (candles.isNotEmpty) return candles;
+    }
+
+    // Traditional & Commodities
+    String yahooTicker = 'GC=F';
+    if (clean.contains('XAU') || clean.contains('GOLD')) {
+      yahooTicker = 'GC=F';
+    } else if (clean.contains('XAG') || clean.contains('SILVER')) {
+      yahooTicker = 'SI=F';
+    } else if (clean.contains('EURUSD')) {
+      yahooTicker = 'EURUSD=X';
+    } else if (clean.contains('GBPUSD')) {
+      yahooTicker = 'GBPUSD=X';
+    } else if (clean.contains('OIL') || clean.contains('CRUDE')) {
+      yahooTicker = 'CL=F';
+    }
+
+    final yahooCandles = await fetchYahooKlines(yahooTicker, interval: interval);
+    if (yahooCandles.isNotEmpty) return yahooCandles;
+
+    // Fallback to crypto if Yahoo fails
+    return await fetchBinanceKlines('BTCUSDT', interval: interval, limit: 35);
   }
 
   /// Fetch currency exchange rates for Converter

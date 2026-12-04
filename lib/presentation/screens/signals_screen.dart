@@ -123,6 +123,10 @@ class _SignalsScreenState extends State<SignalsScreen> {
 
   Widget _buildSignalCard(TradeSignal signal, DateFormat timeFormat) {
     final isBuy = signal.isBuy;
+    final isWait = signal.isWait;
+    final Color badgeColor = isWait
+        ? AppTheme.gold
+        : (isBuy ? AppTheme.buyGreen : AppTheme.danger);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -130,7 +134,7 @@ class _SignalsScreenState extends State<SignalsScreen> {
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: isBuy ? AppTheme.primary.withValues(alpha: 0.3) : AppTheme.danger.withValues(alpha: 0.3),
+          color: badgeColor.withValues(alpha: 0.35),
           width: 1.2,
         ),
       ),
@@ -147,11 +151,11 @@ class _SignalsScreenState extends State<SignalsScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(
-                        color: isBuy ? AppTheme.primary : AppTheme.danger,
+                        color: badgeColor,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        signal.direction,
+                        isWait ? 'WAIT' : signal.direction,
                         style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: 13),
                       ),
                     ),
@@ -169,14 +173,27 @@ class _SignalsScreenState extends State<SignalsScreen> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    'مخاطرة: ${signal.riskLevel}',
+                    signal.backtestWinRate != null
+                        ? 'اختبار تاريخي: ${signal.backtestWinRate!.toStringAsFixed(0)}%'
+                        : 'مخاطرة: ${signal.riskLevel}',
                     style: const TextStyle(color: AppTheme.warning, fontSize: 11, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
             ),
 
-            const SizedBox(height: 14),
+            if (signal.reasonNote != null && signal.reasonNote!.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  signal.reasonNote!,
+                  style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11.5, height: 1.35),
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 12),
 
             // Grid of Trade Numbers
             Container(
@@ -190,16 +207,16 @@ class _SignalsScreenState extends State<SignalsScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _buildMetric('سعر الدخول (Entry)', signal.entry, AppTheme.textPrimary),
-                      _buildMetric('وقف الخسارة (SL)', signal.stopLoss, AppTheme.danger),
+                      _buildMetric(isWait ? 'الحالة' : 'سعر الدخول (Entry)', signal.entry, AppTheme.textPrimary),
+                      _buildMetric(isWait ? 'الدعم الحرج' : 'وقف الخسارة (SL)', signal.stopLoss, AppTheme.danger),
                     ],
                   ),
                   const Divider(color: AppTheme.border, height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _buildMetric('الهدف الأول (TP1)', signal.takeProfit1, AppTheme.primary),
-                      _buildMetric('الهدف الثاني (TP2)', signal.takeProfit2, AppTheme.primary),
+                      _buildMetric(isWait ? 'مقاومة 1' : 'الهدف الأول (TP1)', signal.takeProfit1, AppTheme.buyGreen),
+                      _buildMetric(isWait ? 'مقاومة 2' : 'الهدف الثاني (TP2)', signal.takeProfit2, AppTheme.buyGreen),
                     ],
                   ),
                 ],
@@ -213,7 +230,7 @@ class _SignalsScreenState extends State<SignalsScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text(
-                  'محرك الشموع اليابانية OHLC',
+                  'محرك كمي متكيف (240 شمعة + تعلّم ذاتي)',
                   style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
                 ),
                 Text(

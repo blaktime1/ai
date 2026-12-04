@@ -1,6 +1,6 @@
 class TradeSignal {
   final String symbol;
-  final String direction; // BUY / SELL
+  final String direction; // BUY / SELL / WAIT
   final String riskLevel; // Low, Medium, High
   final String entry;
   final String stopLoss;
@@ -8,6 +8,8 @@ class TradeSignal {
   final String takeProfit2;
   final DateTime timestamp;
   final double? currentPrice;
+  final double? backtestWinRate;
+  final String? reasonNote;
 
   TradeSignal({
     required this.symbol,
@@ -19,9 +21,12 @@ class TradeSignal {
     required this.takeProfit2,
     required this.timestamp,
     this.currentPrice,
+    this.backtestWinRate,
+    this.reasonNote,
   });
 
   bool get isBuy => direction.toUpperCase() == 'BUY';
+  bool get isWait => direction.toUpperCase() == 'WAIT';
 
   factory TradeSignal.fromJson(String symbol, Map<String, dynamic> json, {double? currentPrice}) {
     return TradeSignal(

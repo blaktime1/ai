@@ -4,7 +4,6 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/ai_analysis_result.dart';
-import '../../data/models/candle_data.dart';
 import '../../data/services/ai_trading_service.dart';
 import '../../data/services/market_data_service.dart';
 import '../providers/settings_provider.dart';
@@ -100,15 +99,23 @@ class _ChartsScreenState extends State<ChartsScreen> {
     final settings = context.read<SettingsProvider>();
 
     try {
-      // 1. Fetch real live candles for this pair (Binance for crypto, Yahoo for Gold/Forex)
+      // 1. Fetch Multi-Timeframe Bundle (300 candles + 1H + 4H + 1D + OrderFlow/DXY)
       final intervalApi = _timeframes[_activeTimeframeIndex]['api']!;
-      final List<CandleData> candles = await _marketService.fetchCandlesForSymbol(_selectedSymbol, interval: intervalApi);
+      final bundle = await _marketService.fetchMarketBundle(
+        _selectedSymbol,
+        primaryInterval: intervalApi,
+      );
 
-      // 2. Run Deep Institutional AI Technical Analysis
+      // 2. Run Deep Institutional Self-Learning AI Analysis
       final result = await _aiService.performDeepChartAnalysis(
         symbol: _selectedSymbol,
-        timeframe: _timeframes[_activeTimeframeIndex]['name']!,
-        liveCandles: candles,
+        timeframe: intervalApi,
+        liveCandles: bundle.primaryCandles,
+        htf1hCandles: bundle.htf1hCandles,
+        htf4hCandles: bundle.htf4hCandles,
+        htf1dCandles: bundle.htf1dCandles,
+        orderFlow: bundle.orderFlow,
+        dataSourceWarning: bundle.dataSourceWarning,
         apiKey: settings.openAiApiKey,
       );
 
@@ -135,7 +142,15 @@ class _ChartsScreenState extends State<ChartsScreen> {
     final primary = analysis.primarySignal;
     final counter = analysis.counterTrade;
     final isBuy = primary.isBuy;
+    final isWait = primary.isWait;
+    final Color statusColor = isWait
+        ? AppTheme.gold
+        : (isBuy ? AppTheme.buyGreen : AppTheme.sellRed);
     final ind = analysis.indicators;
+    final backtest = analysis.backtest;
+    final mtf = analysis.mtfContext;
+    final weights = analysis.adaptiveWeights;
+    final flow = analysis.orderFlow;
 
     showModalBottomSheet(
       context: context,
@@ -173,7 +188,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
                         const Icon(Icons.bolt_rounded, color: AppTheme.gold, size: 26),
                         const SizedBox(width: 8),
                         Text(
-                          'تحليل الذكاء الاصطناعي المؤسسي (${analysis.symbol})',
+                          'التحليل الكمي المتكيف (${analysis.symbol})',
                           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16),
                         ),
                       ],
@@ -193,16 +208,45 @@ class _ChartsScreenState extends State<ChartsScreen> {
                 child: ListView(
                   padding: const EdgeInsets.all(18),
                   children: [
+                    if (analysis.dataSourceWarning != null) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppTheme.gold.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppTheme.gold.withValues(alpha: 0.4)),
+                        ),
+                        child: Text(
+                          '⚠️ ${analysis.dataSourceWarning}',
+                          style: const TextStyle(color: AppTheme.gold, fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+
+                    if (analysis.newlyResolvedCount > 0) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppTheme.buyGreen.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppTheme.buyGreen.withValues(alpha: 0.5)),
+                        ),
+                        child: Text(
+                          '🧠 تم تقييم ${analysis.newlyResolvedCount} صفقة سابقة ضد السوق الحقيقي وتحديث أوزان النموذج تلقائياً!',
+                          style: const TextStyle(color: AppTheme.buyGreen, fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+
                     // Signal Badge Box
                     Container(
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
-                        color: isBuy ? AppTheme.buyGreen.withValues(alpha: 0.12) : AppTheme.sellRed.withValues(alpha: 0.12),
+                        color: statusColor.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: isBuy ? AppTheme.buyGreen : AppTheme.sellRed,
-                          width: 1.5,
-                        ),
+                        border: Border.all(color: statusColor, width: 1.5),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -213,11 +257,11 @@ class _ChartsScreenState extends State<ChartsScreen> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                                 decoration: BoxDecoration(
-                                  color: isBuy ? AppTheme.buyGreen : AppTheme.sellRed,
+                                  color: statusColor,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
-                                  '${primary.direction} (${primary.orderType})',
+                                  isWait ? 'WAIT (انتظار - لا تدخل)' : '${primary.direction} (${primary.orderType})',
                                   style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: 13),
                                 ),
                               ),
@@ -226,12 +270,12 @@ class _ChartsScreenState extends State<ChartsScreen> {
                                 decoration: BoxDecoration(
                                   color: Colors.black45,
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: (isBuy ? AppTheme.buyGreen : AppTheme.sellRed).withValues(alpha: 0.5)),
+                                  border: Border.all(color: statusColor.withValues(alpha: 0.5)),
                                 ),
                                 child: Text(
-                                  'نسبة التوافق المؤسسي: ${primary.favourability}%',
+                                  'التوافق الموزون: ${primary.favourability}%',
                                   style: TextStyle(
-                                    color: isBuy ? AppTheme.buyGreen : AppTheme.sellRed,
+                                    color: statusColor,
                                     fontWeight: FontWeight.w900,
                                     fontSize: 12.5,
                                   ),
@@ -255,7 +299,77 @@ class _ChartsScreenState extends State<ChartsScreen> {
 
                     const SizedBox(height: 16),
 
-                    // Target Levels (Entry, SL, TP1, TP2, TP3)
+                    // Self-Learning & Micro-Backtest & MTF Intelligence Card
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF131318),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppTheme.gold.withValues(alpha: 0.4)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.psychology_rounded, color: AppTheme.gold, size: 20),
+                              SizedBox(width: 8),
+                              Text('الذكاء التكيفي والاختبار التاريخي (Self-Learning):', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5)),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          if (mtf != null) ...[
+                            Text('🔄 توافق الأطر الكبرى: ${mtf.summary}', style: const TextStyle(color: Color(0xFFD0D0D0), fontSize: 12, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 8),
+                          ],
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _buildIndicatorCard(
+                                  'اختبار ${backtest?.sampleCandles ?? 0} شمعة',
+                                  backtest != null && backtest.totalSignals > 0
+                                      ? '${backtest.winRate.toStringAsFixed(0)}% (${backtest.wins}W/${backtest.losses}L)'
+                                      : 'عينة متوازنة',
+                                  (backtest?.winRate ?? 0) >= 55 ? AppTheme.buyGreen : AppTheme.gold,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _buildIndicatorCard(
+                                  'معامل الربح (PF)',
+                                  backtest != null ? backtest.profitFactor.toStringAsFixed(2) : '1.00',
+                                  (backtest?.profitFactor ?? 1.0) >= 1.3 ? AppTheme.buyGreen : AppTheme.gold,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _buildIndicatorCard(
+                                  'التعلّم الذاتي',
+                                  weights != null && weights.totalTrades > 0
+                                      ? '${weights.winRate.toStringAsFixed(0)}% (${weights.totalTrades} صفقة)'
+                                      : 'قيد التأسيس',
+                                  AppTheme.gold,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (weights != null && weights.learnedNotes.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            const Text('أحدث الدروس المستفادة من السوق:', style: TextStyle(color: AppTheme.gold, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 4),
+                            for (final note in weights.learnedNotes.take(2))
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 2),
+                                child: Text(note, style: const TextStyle(color: Color(0xFFBBBBBB), fontSize: 11.5)),
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // Target Levels (Entry, SL, TP1, TP2, TP3) or Key Breakout Zones for WAIT
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
@@ -266,20 +380,23 @@ class _ChartsScreenState extends State<ChartsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
-                              Icon(Icons.gps_fixed_rounded, color: AppTheme.gold, size: 18),
-                              SizedBox(width: 8),
-                              Text('مستويات الصفقة والأهداف الفنية بدقة:', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
+                              const Icon(Icons.gps_fixed_rounded, color: AppTheme.gold, size: 18),
+                              const SizedBox(width: 8),
+                              Text(
+                                isWait ? 'نطاق التذبذب ونقاط الاختراق المنتظرة:' : 'مستويات الصفقة والأهداف الفنية بدقة:',
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14),
+                              ),
                             ],
                           ),
                           const SizedBox(height: 14),
-                          _buildLevelBox('نطاق الدخول (Entry Zone)', '${currency.format(primary.entryFrom)} - ${currency.format(primary.entryTo)}', AppTheme.gold),
+                          _buildLevelBox(isWait ? 'النطاق المحصور (Range)' : 'نطاق الدخول (Entry Zone)', '${currency.format(primary.entryFrom)} - ${currency.format(primary.entryTo)}', AppTheme.gold),
                           const SizedBox(height: 8),
-                          _buildLevelBox('وقف الخسارة (Stop Loss)', currency.format(primary.stopLoss), AppTheme.sellRed),
+                          _buildLevelBox(isWait ? 'دعم كسر البيع' : 'وقف الخسارة (Stop Loss)', currency.format(primary.stopLoss), AppTheme.sellRed),
                           const SizedBox(height: 8),
                           for (int i = 0; i < primary.takeProfits.length; i++) ...[
-                            _buildLevelBox('الهدف ${i + 1} (Take Profit ${i + 1})', currency.format(primary.takeProfits[i]), AppTheme.buyGreen),
+                            _buildLevelBox(isWait ? 'مقاومة هدف ${i + 1}' : 'الهدف ${i + 1} (Take Profit ${i + 1})', currency.format(primary.takeProfits[i]), AppTheme.buyGreen),
                             if (i < primary.takeProfits.length - 1) const SizedBox(height: 8),
                           ],
                         ],
@@ -304,15 +421,15 @@ class _ChartsScreenState extends State<ChartsScreen> {
                               children: [
                                 Icon(Icons.analytics_rounded, color: AppTheme.gold, size: 18),
                                 SizedBox(width: 8),
-                                Text('المؤشرات الفنية الرقمية الحقيقية (Real Live Indicators):', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5)),
+                                Text('المؤشرات الكمية والسيولة الحقيقية:', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5)),
                               ],
                             ),
                             const SizedBox(height: 12),
                             Row(
                               children: [
-                                Expanded(child: _buildIndicatorCard('RSI (14)', ind.rsi.toStringAsFixed(1), ind.rsi > 70 ? AppTheme.sellRed : (ind.rsi < 30 ? AppTheme.buyGreen : Colors.white))),
+                                Expanded(child: _buildIndicatorCard('Wilder RSI', ind.rsi.toStringAsFixed(1), ind.rsi > 70 ? AppTheme.sellRed : (ind.rsi < 30 ? AppTheme.buyGreen : Colors.white))),
                                 const SizedBox(width: 8),
-                                Expanded(child: _buildIndicatorCard('MACD Hist', ind.macdHist.toStringAsFixed(3), ind.macdHist >= 0 ? AppTheme.buyGreen : AppTheme.sellRed)),
+                                Expanded(child: _buildIndicatorCard('ADX (القوة)', ind.adx.toStringAsFixed(1), ind.adx < 18 ? AppTheme.sellRed : AppTheme.buyGreen)),
                                 const SizedBox(width: 8),
                                 Expanded(child: _buildIndicatorCard('ATR (14)', ind.atr.toStringAsFixed(2), AppTheme.gold)),
                               ],
@@ -320,15 +437,26 @@ class _ChartsScreenState extends State<ChartsScreen> {
                             const SizedBox(height: 8),
                             Row(
                               children: [
-                                Expanded(child: _buildIndicatorCard('EMA 9 / 21', '${ind.ema9.toStringAsFixed(1)} / ${ind.ema21.toStringAsFixed(1)}', Colors.white)),
+                                Expanded(child: _buildIndicatorCard('VPOC (السيولة)', ind.vpoc.toStringAsFixed(2), AppTheme.gold)),
                                 const SizedBox(width: 8),
-                                Expanded(child: _buildIndicatorCard('Fib 0.618 (Golden)', ind.fib618.toStringAsFixed(2), AppTheme.gold)),
+                                Expanded(child: _buildIndicatorCard('VWAP', ind.vwap.toStringAsFixed(2), Colors.white)),
                                 const SizedBox(width: 8),
                                 Expanded(child: _buildIndicatorCard('حجم التداول', '${ind.volumeChange > 0 ? '+' : ''}${ind.volumeChange.toStringAsFixed(1)}%', ind.volumeChange >= 0 ? AppTheme.buyGreen : AppTheme.sellRed)),
                               ],
                             ),
-                            const SizedBox(height: 10),
-                            Text('🏛️ كتلة أوامر الحيتان (${ind.orderBlockType}): [${ind.orderBlockLow.toStringAsFixed(2)} - ${ind.orderBlockHigh.toStringAsFixed(2)}]', style: const TextStyle(color: Color(0xFFBBBBBB), fontSize: 11.5, fontFamily: 'monospace')),
+                            if (flow != null && (flow.hasCryptoOrderFlow || flow.hasDxyContext)) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                flow.hasCryptoOrderFlow
+                                    ? '📘 دفتر الأوامر: عدم توازن ${(flow.bidAskImbalance * 100).toStringAsFixed(1)}% | جدار شراء ${flow.topBidWall.toStringAsFixed(2)} | جدار بيع ${flow.topAskWall.toStringAsFixed(2)}'
+                                    : '💵 مؤشر الدولار DXY: ${flow.dxyTrend} (${flow.dxyChangePct.toStringAsFixed(2)}%)',
+                                style: const TextStyle(color: AppTheme.gold, fontSize: 11.5, fontFamily: 'monospace'),
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            Text('🏛️ الهيكل: ${ind.structureBreak} | المصيدة: ${ind.liquiditySweep} | الدايفرجنس: ${ind.rsiDivergence}', style: const TextStyle(color: Color(0xFFBBBBBB), fontSize: 11.5)),
+                            const SizedBox(height: 4),
+                            Text('📦 ${ind.orderBlockType}: [${ind.orderBlockLow.toStringAsFixed(2)} - ${ind.orderBlockHigh.toStringAsFixed(2)}]', style: const TextStyle(color: Color(0xFFBBBBBB), fontSize: 11.5, fontFamily: 'monospace')),
                           ],
                         ),
                       ),
@@ -541,12 +669,16 @@ class _ChartsScreenState extends State<ChartsScreen> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(
-                    color: _currentAnalysis!.primarySignal.isBuy
-                        ? AppTheme.buyGreen.withValues(alpha: 0.15)
-                        : AppTheme.sellRed.withValues(alpha: 0.15),
+                    color: _currentAnalysis!.primarySignal.isWait
+                        ? AppTheme.gold.withValues(alpha: 0.15)
+                        : (_currentAnalysis!.primarySignal.isBuy
+                            ? AppTheme.buyGreen.withValues(alpha: 0.15)
+                            : AppTheme.sellRed.withValues(alpha: 0.15)),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: _currentAnalysis!.primarySignal.isBuy ? AppTheme.buyGreen : AppTheme.sellRed,
+                      color: _currentAnalysis!.primarySignal.isWait
+                          ? AppTheme.gold
+                          : (_currentAnalysis!.primarySignal.isBuy ? AppTheme.buyGreen : AppTheme.sellRed),
                     ),
                   ),
                   child: Row(

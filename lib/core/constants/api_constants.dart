@@ -1,9 +1,14 @@
 class ApiConstants {
-  // Binance Endpoints
+  // Binance Spot & Futures Endpoints
   static const String binanceBase = 'https://api.binance.com/api/v3';
   static const String binanceKlines = '$binanceBase/klines';
   static const String binance24hr = '$binanceBase/ticker/24hr';
   static const String binancePrice = '$binanceBase/ticker/price';
+  static const String binanceDepth = '$binanceBase/depth';
+
+  static const String binanceFuturesBase = 'https://fapi.binance.com/fapi/v1';
+  static const String binanceFundingRate = '$binanceFuturesBase/fundingRate';
+  static const String binanceOpenInterest = '$binanceFuturesBase/openInterest';
 
   // CoinGecko Markets
   static const String coinGeckoMarkets = 
@@ -11,6 +16,7 @@ class ApiConstants {
 
   // Yahoo Finance Chart Endpoint
   static const String yahooChartBase = 'https://query1.finance.yahoo.com/v8/finance/chart';
+  static const String dxySymbol = 'DX-Y.NYB';
 
   // Currency Exchange Rates
   static const String openExchangeRates = 'https://open.er-api.com/v6/latest';

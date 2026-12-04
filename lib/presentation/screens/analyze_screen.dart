@@ -355,13 +355,15 @@ class AnalyzeScreen extends StatelessWidget {
     final currency = NumberFormat('#,##0.00', 'en_US');
     final primary = analysis.primarySignal;
     final isBuy = primary.isBuy;
+    final isWait = primary.isWait;
+    final statusColor = isWait ? AppTheme.gold : (isBuy ? AppTheme.buyGreen : AppTheme.sellRed);
 
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: const Color(0xFF141414),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: isBuy ? AppTheme.buyGreen : AppTheme.sellRed, width: 1.5),
+        border: Border.all(color: statusColor, width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -372,17 +374,17 @@ class AnalyzeScreen extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                 decoration: BoxDecoration(
-                  color: isBuy ? AppTheme.buyGreen : AppTheme.sellRed,
+                  color: statusColor,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  '${primary.direction} (${primary.orderType})',
+                  isWait ? 'WAIT (يتطلب مفتاح AI للصور)' : '${primary.direction} (${primary.orderType})',
                   style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: 13),
                 ),
               ),
               Text(
                 'نسبة التوافق: ${primary.favourability}%',
-                style: TextStyle(color: isBuy ? AppTheme.buyGreen : AppTheme.sellRed, fontWeight: FontWeight.w900, fontSize: 13),
+                style: TextStyle(color: statusColor, fontWeight: FontWeight.w900, fontSize: 13),
               ),
             ],
           ),
@@ -390,12 +392,14 @@ class AnalyzeScreen extends StatelessWidget {
           Text(primary.setupDescription, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
           const SizedBox(height: 6),
           Text(primary.reasoning, style: const TextStyle(color: Color(0xFFCCCCCC), fontSize: 12.5, height: 1.4)),
-          const SizedBox(height: 14),
-          Text('• نطاق الدخول: ${currency.format(primary.entryFrom)} - ${currency.format(primary.entryTo)}', style: const TextStyle(color: AppTheme.gold, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Text('• وقف الخسارة: ${currency.format(primary.stopLoss)}', style: const TextStyle(color: AppTheme.sellRed, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Text('• الأهداف: ${primary.takeProfits.map((e) => currency.format(e)).join(' | ')}', style: const TextStyle(color: AppTheme.buyGreen, fontWeight: FontWeight.w700)),
+          if (!isWait) ...[
+            const SizedBox(height: 14),
+            Text('• نطاق الدخول: ${currency.format(primary.entryFrom)} - ${currency.format(primary.entryTo)}', style: const TextStyle(color: AppTheme.gold, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text('• وقف الخسارة: ${currency.format(primary.stopLoss)}', style: const TextStyle(color: AppTheme.sellRed, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text('• الأهداف: ${primary.takeProfits.map((e) => currency.format(e)).join(' | ')}', style: const TextStyle(color: AppTheme.buyGreen, fontWeight: FontWeight.w700)),
+          ],
         ],
       ),
     );

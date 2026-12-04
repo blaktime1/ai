@@ -1,4 +1,5 @@
 import '../services/technical_analysis_engine.dart';
+import 'learning_models.dart';
 
 class AiAnalysisResult {
   final String symbol;
@@ -7,6 +8,12 @@ class AiAnalysisResult {
   final String aiRecommendation;
   final TechnicalIndicators? indicators;
   final double currentPrice;
+  final BacktestSummary? backtest;
+  final MultiTimeframeContext? mtfContext;
+  final OrderFlowSnapshot? orderFlow;
+  final AdaptiveWeights? adaptiveWeights;
+  final int newlyResolvedCount;
+  final String? dataSourceWarning;
 
   AiAnalysisResult({
     required this.symbol,
@@ -15,25 +22,47 @@ class AiAnalysisResult {
     required this.aiRecommendation,
     this.indicators,
     this.currentPrice = 0.0,
+    this.backtest,
+    this.mtfContext,
+    this.orderFlow,
+    this.adaptiveWeights,
+    this.newlyResolvedCount = 0,
+    this.dataSourceWarning,
   });
 
-  factory AiAnalysisResult.fromJson(Map<String, dynamic> json, {TechnicalIndicators? indicators, double? currentPrice}) {
+  factory AiAnalysisResult.fromJson(
+    Map<String, dynamic> json, {
+    TechnicalIndicators? indicators,
+    double? currentPrice,
+    BacktestSummary? backtest,
+    MultiTimeframeContext? mtfContext,
+    OrderFlowSnapshot? orderFlow,
+    AdaptiveWeights? adaptiveWeights,
+    int newlyResolvedCount = 0,
+    String? dataSourceWarning,
+  }) {
     return AiAnalysisResult(
       symbol: json['symbol'] ?? 'UNKNOWN',
       primarySignal: PrimarySignal.fromJson(json['primarySignal'] ?? {}),
       counterTrade: CounterTrade.fromJson(json['counterTrade'] ?? {}),
-      aiRecommendation: (json['aiRecommendation'] is Map) 
-          ? (json['aiRecommendation']['text'] ?? '') 
+      aiRecommendation: (json['aiRecommendation'] is Map)
+          ? (json['aiRecommendation']['text'] ?? '')
           : (json['aiRecommendation']?.toString() ?? ''),
       indicators: indicators,
       currentPrice: currentPrice ?? 0.0,
+      backtest: backtest,
+      mtfContext: mtfContext,
+      orderFlow: orderFlow,
+      adaptiveWeights: adaptiveWeights,
+      newlyResolvedCount: newlyResolvedCount,
+      dataSourceWarning: dataSourceWarning,
     );
   }
 }
 
 class PrimarySignal {
-  final String direction; // BUY / SELL
-  final String orderType; // MARKET_BUY, BUY_LIMIT, etc.
+  final String direction; // BUY / SELL / WAIT
+  final String orderType; // MARKET_BUY, BUY_LIMIT, WAIT_BREAKOUT, etc.
   final double entryFrom;
   final double entryTo;
   final double stopLoss;
@@ -57,11 +86,15 @@ class PrimarySignal {
   });
 
   bool get isBuy => direction.toUpperCase() == 'BUY';
+  bool get isSell => direction.toUpperCase() == 'SELL';
+  bool get isWait => direction.toUpperCase() == 'WAIT';
 
   factory PrimarySignal.fromJson(Map<String, dynamic> json) {
     final entryZone = json['entryZone'] ?? {};
     final tpsRaw = json['takeProfits'] as List? ?? [];
-    final tps = tpsRaw.map((e) => (e is num) ? e.toDouble() : double.tryParse(e.toString()) ?? 0.0).toList();
+    final tps = tpsRaw
+        .map((e) => (e is num) ? e.toDouble() : double.tryParse(e.toString()) ?? 0.0)
+        .toList();
 
     return PrimarySignal(
       direction: (json['direction'] ?? 'BUY').toString().toUpperCase(),

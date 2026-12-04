@@ -35,10 +35,12 @@ class SignalsProvider extends ChangeNotifier {
     notifyListeners();
 
     for (final sym in signalPairs) {
-      final candles = await _marketService.fetchBinanceKlines(sym, interval: _selectedInterval, limit: 12);
+      // Fetch 240 candles so Wilder RSI, MACD, ADX, VPOC, and Micro-Backtest run accurately
+      final candles = await _marketService.fetchBinanceKlines(sym, interval: _selectedInterval, limit: 240);
       final currentPrice = candles.isNotEmpty ? candles.last.close : 0.0;
       final signal = await _aiService.generateSignalFromCandles(
         symbol: sym.replaceAll('USDT', '/USDT'),
+        timeframe: _selectedInterval,
         candles: candles,
         apiKey: apiKey,
         currentPrice: currentPrice,

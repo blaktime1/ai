@@ -6,21 +6,12 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: "pages"
-  cancel-in-progress: false
+  contents: write
 
 jobs:
   build-and-deploy:
-    name: Build & Deploy Flutter Web
+    name: Build & Publish Flutter Web
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout Repository
@@ -40,17 +31,19 @@ jobs:
         run: |
           flutter build web --release --base-href "/ai/"
           cp build/web/index.html build/web/404.html
+          touch build/web/.nojekyll
 
-      - name: Setup GitHub Pages
-        uses: actions/configure-pages@v5
+      - name: Upload Web Build Artifact
+        uses: actions/upload-artifact@v4
         with:
-          enablement: true
-
-      - name: Upload Pages Artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
+          name: AI-Tradex-Web-Build
           path: build/web
+          retention-days: 30
 
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Publish to gh-pages Branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./build/web
+          publish_branch: gh-pages
+          force_orphan: true

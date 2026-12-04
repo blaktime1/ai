@@ -35,7 +35,7 @@ class _TradingChartWidgetState extends State<TradingChartWidget> {
         : '';
 
     final embedUrl =
-        'https://s3.tradingview.com/widgetembed/'
+        'https://www.tradingview.com/widgetembed/'
         '?frameElementId=$viewType'
         '&symbol=$encodedSymbol'
         '&interval=$encodedInterval'

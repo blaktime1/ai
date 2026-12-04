@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 import '../../core/theme/app_theme.dart';
+import '../widgets/trading_chart_widget.dart';
 
 class ChartWebviewScreen extends StatefulWidget {
   final String symbol; // e.g. BINANCE:BTCUSDT or OANDA:XAUUSD
@@ -19,9 +19,8 @@ class ChartWebviewScreen extends StatefulWidget {
 }
 
 class _ChartWebviewScreenState extends State<ChartWebviewScreen> {
-  late final WebViewController _controller;
-  bool _isLoading = true;
   late String _currentInterval;
+  int _refreshNonce = 0;
 
   final List<Map<String, String>> _intervals = [
     {'label': '1m', 'val': '1'},
@@ -36,7 +35,6 @@ class _ChartWebviewScreenState extends State<ChartWebviewScreen> {
   void initState() {
     super.initState();
     _currentInterval = widget.defaultInterval;
-    _initWebView();
   }
 
   String _formatTradingViewSymbol(String raw) {
@@ -47,78 +45,18 @@ class _ChartWebviewScreenState extends State<ChartWebviewScreen> {
       final pair = raw.replaceAll('=X', '');
       return 'FX:$pair';
     }
-    // Default to Binance for cryptos
     return 'BINANCE:$raw';
-  }
-
-  void _initWebView() {
-    final tvSymbol = _formatTradingViewSymbol(widget.symbol);
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(AppTheme.background)
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onPageFinished: (_) {
-            if (mounted) setState(() => _isLoading = false);
-          },
-        ),
-      );
-
-    _loadTradingViewHtml(tvSymbol, _currentInterval);
-  }
-
-  void _loadTradingViewHtml(String symbol, String interval) {
-    final htmlContent = '''
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-        <style>
-          body, html { margin: 0; padding: 0; width: 100%; height: 100%; background-color: #090D14; overflow: hidden; }
-          #tv_chart_container { width: 100%; height: 100%; }
-        </style>
-      </head>
-      <body>
-        <div id="tv_chart_container"></div>
-        <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
-        <script type="text/javascript">
-          new TradingView.widget({
-            "autosize": true,
-            "symbol": "$symbol",
-            "interval": "$interval",
-            "timezone": "Etc/UTC",
-            "theme": "dark",
-            "style": "1",
-            "locale": "ar",
-            "toolbar_bg": "#090D14",
-            "enable_publishing": false,
-            "allow_symbol_change": false,
-            "container_id": "tv_chart_container",
-            "hide_side_toolbar": false,
-            "studies": [
-              "MASimple@tv-basicstudies",
-              "RSI@tv-basicstudies"
-            ]
-          });
-        </script>
-      </body>
-    </html>
-    ''';
-
-    _controller.loadHtmlString(htmlContent);
   }
 
   void _changeInterval(String interval) {
     setState(() {
       _currentInterval = interval;
-      _isLoading = true;
     });
-    final tvSymbol = _formatTradingViewSymbol(widget.symbol);
-    _loadTradingViewHtml(tvSymbol, interval);
   }
 
   @override
   Widget build(BuildContext context) {
+    final tvSymbol = _formatTradingViewSymbol(widget.symbol);
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.displayName),
@@ -126,15 +64,13 @@ class _ChartWebviewScreenState extends State<ChartWebviewScreen> {
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             onPressed: () {
-              final tvSymbol = _formatTradingViewSymbol(widget.symbol);
-              _loadTradingViewHtml(tvSymbol, _currentInterval);
+              setState(() => _refreshNonce++);
             },
           ),
         ],
       ),
       body: Column(
         children: [
-          // Interval Selector Bar
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             color: AppTheme.surface,
@@ -183,19 +119,12 @@ class _ChartWebviewScreenState extends State<ChartWebviewScreen> {
               ],
             ),
           ),
-          // WebView Chart
           Expanded(
-            child: Stack(
-              children: [
-                WebViewWidget(controller: _controller),
-                if (_isLoading)
-                  Container(
-                    color: AppTheme.background,
-                    child: const Center(
-                      child: CircularProgressIndicator(color: AppTheme.primary),
-                    ),
-                  ),
-              ],
+            child: TradingChartWidget(
+              key: ValueKey('$tvSymbol-$_currentInterval-$_refreshNonce'),
+              tvSymbol: tvSymbol,
+              interval: _currentInterval,
+              studies: const ['MASimple@tv-basicstudies', 'RSI@tv-basicstudies'],
             ),
           ),
         ],

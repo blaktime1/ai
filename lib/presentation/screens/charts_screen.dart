@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/ai_analysis_result.dart';
 import '../../data/services/ai_trading_service.dart';
 import '../../data/services/market_data_service.dart';
 import '../providers/settings_provider.dart';
+import '../widgets/trading_chart_widget.dart';
 
 class ChartsScreen extends StatefulWidget {
   const ChartsScreen({super.key});
@@ -16,7 +16,6 @@ class ChartsScreen extends StatefulWidget {
 }
 
 class _ChartsScreenState extends State<ChartsScreen> {
-  late final WebViewController _webViewController;
   final MarketDataService _marketService = MarketDataService();
   final AiTradingService _aiService = AiTradingService();
 
@@ -43,56 +42,6 @@ class _ChartsScreenState extends State<ChartsScreen> {
     {'symbol': 'SOLUSDT', 'tv': 'BINANCE:SOLUSDT', 'name': 'Solana / Tether USDT'},
     {'symbol': 'EURUSD', 'tv': 'FX:EURUSD', 'name': 'Euro / U.S. Dollar'},
   ];
-
-  @override
-  void initState() {
-    super.initState();
-    _initWebView();
-  }
-
-  void _initWebView() {
-    _webViewController = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(Colors.black)
-      ..setNavigationDelegate(NavigationDelegate(onPageFinished: (_) {}));
-    _loadTradingView();
-  }
-
-  void _loadTradingView() {
-    final html = '''
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-        <style>
-          body, html { margin:0; padding:0; width:100%; height:100%; background-color:#000000; overflow:hidden; }
-          #tv_container { width:100%; height:100%; }
-        </style>
-      </head>
-      <body>
-        <div id="tv_container"></div>
-        <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
-        <script type="text/javascript">
-          new TradingView.widget({
-            "autosize": true,
-            "symbol": "$_tvSymbol",
-            "interval": "$_currentInterval",
-            "timezone": "Etc/UTC",
-            "theme": "dark",
-            "style": "1",
-            "locale": "ar",
-            "toolbar_bg": "#000000",
-            "enable_publishing": false,
-            "allow_symbol_change": false,
-            "container_id": "tv_container",
-            "hide_side_toolbar": false
-          });
-        </script>
-      </body>
-    </html>
-    ''';
-    _webViewController.loadHtmlString(html);
-  }
 
   Future<void> _performAnalysis() async {
     setState(() => _isAnalyzing = true);
@@ -632,7 +581,6 @@ class _ChartsScreenState extends State<ChartsScreen> {
                           _activeTimeframeIndex = index;
                           _currentInterval = tf['interval']!;
                         });
-                        _loadTradingView();
                       },
                       borderRadius: BorderRadius.circular(12),
                       child: Container(
@@ -713,7 +661,10 @@ class _ChartsScreenState extends State<ChartsScreen> {
                   borderRadius: BorderRadius.circular(21),
                   child: Stack(
                     children: [
-                      WebViewWidget(controller: _webViewController),
+                      TradingChartWidget(
+                        tvSymbol: _tvSymbol,
+                        interval: _currentInterval,
+                      ),
                       // Pair Quick Switcher Overlay at Top-Right
                       Positioned(
                         top: 10,
@@ -744,7 +695,6 @@ class _ChartsScreenState extends State<ChartsScreen> {
                                     _selectedSymbol = val;
                                     _tvSymbol = found['tv']!;
                                   });
-                                  _loadTradingView();
                                 }
                               },
                             ),

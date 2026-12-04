@@ -1,4 +1,4 @@
-name: Build Web App (Cloudflare / Netlify / GitHub Pages)
+name: Build Web App (Cloudflare / Netlify / Vercel)
 
 on:
   push:
@@ -27,10 +27,11 @@ jobs:
       - name: Get Dependencies
         run: flutter pub get
 
-      - name: Build Self-Contained Web (No External CDN)
+      - name: Build Self-Contained Fast Web (No CDN, No Blocking ServiceWorker)
         run: |
-          flutter build web --release --base-href "/" --no-web-resources-cdn --no-wasm-dry-run
-          cp build/web/index.html build/web/404.html
+          flutter build web --release --base-href "/" --no-web-resources-cdn --pwa-strategy=none --no-wasm-dry-run
+          rm -f build/web/canvaskit/*.symbols build/web/canvaskit/chromium/*.symbols
+          rm -f build/web/canvaskit/skwasm*
 
       - name: Upload Web Package (For Cloudflare Pages / Netlify / Vercel)
         uses: actions/upload-artifact@v4

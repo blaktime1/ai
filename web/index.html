@@ -40,6 +40,8 @@
       align-items: center;
       justify-content: center;
       z-index: 9999;
+      padding: 24px;
+      text-align: center;
       transition: opacity 0.35s ease;
     }
     .loader-logo {
@@ -61,7 +63,7 @@
     .loader-sub {
       color: #FFB703;
       font-size: 13px;
-      margin-bottom: 22px;
+      margin-bottom: 20px;
     }
     .spinner {
       width: 34px;
@@ -70,6 +72,25 @@
       border-top-color: #FFB703;
       border-radius: 50%;
       animation: spin 0.9s linear infinite;
+    }
+    #loader-diag {
+      margin-top: 16px;
+      color: #FF6B6B;
+      font-size: 12px;
+      max-width: 320px;
+      display: none;
+    }
+    #loader-retry {
+      margin-top: 12px;
+      padding: 10px 20px;
+      background: #FFB703;
+      color: #000000;
+      border: none;
+      border-radius: 10px;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+      display: none;
     }
     @keyframes spin {
       to { transform: rotate(360deg); }
@@ -80,18 +101,82 @@
   <div id="loading-screen">
     <img class="loader-logo" src="icons/Icon-192.png" alt="AI TRADEX"/>
     <div class="loader-title">AI TRADEX TRADING</div>
-    <div class="loader-sub">جاري تحميل محرك التحليل الكمي...</div>
+    <div id="loader-sub" class="loader-sub">جاري تحميل محرك التحليل الكمي...</div>
     <div class="spinner"></div>
+    <div id="loader-diag"></div>
+    <button id="loader-retry" onclick="location.reload()">إعادة المحاولة</button>
   </div>
 
   <script>
-    window.addEventListener('flutter-first-frame', function () {
+    // Clear any stale/hanging service workers from older deployments
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function(regs) {
+        for (var i = 0; i < regs.length; i++) {
+          regs[i].unregister();
+        }
+      }).catch(function(){});
+    }
+
+    var loaderHidden = false;
+    function hideLoader() {
+      if (loaderHidden) return;
+      loaderHidden = true;
       var loader = document.getElementById('loading-screen');
       if (loader) {
         loader.style.opacity = '0';
-        setTimeout(function () { loader.remove(); }, 380);
+        setTimeout(function () { if (loader.parentNode) loader.remove(); }, 380);
+      }
+    }
+
+    window.addEventListener('flutter-first-frame', hideLoader);
+
+    // Backup observer in case flutter-view mounts without firing the custom event
+    var obs = new MutationObserver(function() {
+      if (document.querySelector('flutter-view') || document.querySelector('flt-glass-pane')) {
+        setTimeout(hideLoader, 250);
+        obs.disconnect();
       }
     });
+    obs.observe(document.body, { childList: true, subtree: true });
+
+    function showDiag(msg) {
+      if (loaderHidden) return;
+      var diag = document.getElementById('loader-diag');
+      var retry = document.getElementById('loader-retry');
+      if (diag) {
+        diag.style.display = 'block';
+        diag.textContent = msg;
+      }
+      if (retry) retry.style.display = 'inline-block';
+    }
+
+    window.addEventListener('error', function(e) {
+      showDiag('خطأ أثناء التحميل: ' + (e.message || e.filename || 'Script Error'));
+    });
+
+    window.addEventListener('unhandledrejection', function(e) {
+      showDiag('تعذر تشغيل المحرك: ' + (e.reason && e.reason.message ? e.reason.message : e.reason));
+    });
+
+    setTimeout(function() {
+      if (!loaderHidden) {
+        var sub = document.getElementById('loader-sub');
+        if (sub) sub.textContent = 'الاتصال بطيء، جاري استكمال تحميل ملفات المحرك...';
+        Promise.all([
+          fetch('main.dart.js', { method: 'HEAD' }).then(function(r){ return 'main.dart.js:' + r.status; }),
+          fetch('canvaskit/canvaskit.wasm', { method: 'HEAD' }).then(function(r){ return 'canvaskit:' + r.status; })
+        ]).then(function(res) {
+          if (res.some(function(s){ return !s.endsWith(':200'); })) {
+            showDiag('بعض ملفات الموقع مفقودة على الاستضافة (' + res.join(' | ') + '). يرجى رفع مجلد build/web كاملاً.');
+          } else {
+            var retry = document.getElementById('loader-retry');
+            if (retry) retry.style.display = 'inline-block';
+          }
+        }).catch(function(err) {
+          showDiag('تعذر التحقق من ملفات السيرفر: ' + err);
+        });
+      }
+    }, 15000);
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>

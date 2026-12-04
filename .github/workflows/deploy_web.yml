@@ -33,9 +33,17 @@ jobs:
           rm -f build/web/canvaskit/*.symbols build/web/canvaskit/chromium/*.symbols
           rm -f build/web/canvaskit/skwasm*
 
-      - name: Upload Web Package (For Cloudflare Pages / Netlify / Vercel)
+      - name: Upload Web Package (For Manual Upload)
         uses: actions/upload-artifact@v4
         with:
           name: AI-Tradex-Web-Build
           path: build/web
           retention-days: 30
+
+      - name: Publish Compiled Site to gh-pages Branch (For Cloudflare Pages)
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./build/web
+          publish_branch: gh-pages
+          force_orphan: true

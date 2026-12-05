@@ -21,7 +21,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
 
   // Active States from Screenshot 1
   int _activeTopTab = 0; // 0 = تحليل كامل, 1 = إشارة تداول
-  int _activeTimeframeIndex = 0; // 0 = مضاربة سريعة (15m)
+  int _activeTimeframeIndex = 2; // Default: 15m (مضاربة سريعة), with 1m/5m Scalping at left
   String _selectedSymbol = 'XAUUSD'; // Default from screenshot: Gold Spot
   String _tvSymbol = 'OANDA:XAUUSD';
   String _currentInterval = '15';
@@ -29,6 +29,8 @@ class _ChartsScreenState extends State<ChartsScreen> {
   AiAnalysisResult? _currentAnalysis;
 
   final List<Map<String, String>> _timeframes = [
+    {'name': 'سكالب 1m', 'interval': '1', 'api': '1m'},
+    {'name': 'سكالب 5m', 'interval': '5', 'api': '5m'},
     {'name': 'مضاربة سريعة', 'interval': '15', 'api': '15m'},
     {'name': 'تداول يومي', 'interval': '60', 'api': '1h'},
     {'name': 'تداول متأرجح', 'interval': '240', 'api': '4h'},
@@ -317,6 +319,121 @@ class _ChartsScreenState extends State<ChartsScreen> {
                     ),
 
                     const SizedBox(height: 16),
+
+                    // Dedicated Scalping Strategies Card when 1m/3m/5m is analyzed
+                    if (analysis.scalpDetails != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF14120B),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: AppTheme.gold, width: 1.2),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Row(
+                                  children: [
+                                    Icon(Icons.flash_on_rounded, color: AppTheme.gold, size: 20),
+                                    SizedBox(width: 6),
+                                    Text('محرك السكالبينج المتخصص (Scalp Lab):', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13.5)),
+                                  ],
+                                ),
+                                Text(
+                                  analysis.scalpDetails!.estimatedDuration,
+                                  style: const TextStyle(color: AppTheme.gold, fontSize: 11, fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildIndicatorCard(
+                                    'StochRSI K/D',
+                                    '${analysis.scalpDetails!.stochK.toStringAsFixed(0)} / ${analysis.scalpDetails!.stochD.toStringAsFixed(0)}',
+                                    Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _buildIndicatorCard(
+                                    'Bollinger Squeeze',
+                                    analysis.scalpDetails!.isSqueezeActive ? 'انكماش نشط 🔥' : '${analysis.scalpDetails!.bbBandwidthPct.toStringAsFixed(2)}%',
+                                    analysis.scalpDetails!.isSqueezeActive ? AppTheme.gold : Colors.white70,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _buildIndicatorCard(
+                                    'فلتر السبريد',
+                                    analysis.scalpDetails!.passesSpreadFilter
+                                        ? 'ناجح (${analysis.scalpDetails!.expectedRewardPct.toStringAsFixed(2)}%)'
+                                        : 'مرفوض (${analysis.scalpDetails!.spreadPct.toStringAsFixed(3)}%)',
+                                    analysis.scalpDetails!.passesSpreadFilter ? AppTheme.buyGreen : AppTheme.sellRed,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            for (final hit in analysis.scalpDetails!.strategyHits) ...[
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF1A1A1A),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: hit.bias == 'BUY'
+                                        ? AppTheme.buyGreen.withValues(alpha: 0.4)
+                                        : (hit.bias == 'SELL'
+                                            ? AppTheme.sellRed.withValues(alpha: 0.4)
+                                            : Colors.white12),
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: hit.bias == 'BUY'
+                                            ? AppTheme.buyGreen
+                                            : (hit.bias == 'SELL' ? AppTheme.sellRed : Colors.white24),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        hit.bias,
+                                        style: TextStyle(
+                                          color: hit.bias == 'NEUTRAL' ? Colors.white : Colors.black,
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 10.5,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(hit.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+                                          const SizedBox(height: 2),
+                                          Text(hit.description, style: const TextStyle(color: Color(0xFFBBBBBB), fontSize: 11.5)),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Target Levels (Entry, SL, TP1, TP2, TP3) or Key Breakout Zones for WAIT
                     Container(

@@ -241,7 +241,7 @@ class MarketDataService {
     }
 
     final yahooTicker = _toYahooSymbol(clean);
-    final yahooInterval = interval == '4h' ? '1h' : interval;
+    final yahooInterval = interval == '4h' ? '1h' : (interval == '3m' ? '1m' : interval);
     final yahooCandles = await fetchYahooKlines(yahooTicker, interval: yahooInterval, maxCandles: limit);
     if (yahooCandles.isNotEmpty) return yahooCandles;
 
@@ -258,11 +258,13 @@ class MarketDataService {
     return [];
   }
 
-  /// Fetch real Crypto OrderBook Imbalance + Futures Funding/OI
+  /// Fetch real Crypto OrderBook Imbalance + Futures Funding/OI + Best Bid/Ask Spread
   Future<OrderFlowSnapshot> fetchCryptoOrderFlow(String binanceSymbol) async {
     double imbalance = 0.0;
     double topBidWall = 0.0;
     double topAskWall = 0.0;
+    double bestBid = 0.0;
+    double bestAsk = 0.0;
     double? fundingRate;
     double? openInterest;
     bool hasOrderFlow = false;
@@ -288,6 +290,8 @@ class MarketDataService {
         final depth = json.decode(responses[0].body);
         final bids = (depth['bids'] as List<dynamic>? ?? []);
         final asks = (depth['asks'] as List<dynamic>? ?? []);
+        if (bids.isNotEmpty) bestBid = double.tryParse(bids.first[0].toString()) ?? 0.0;
+        if (asks.isNotEmpty) bestAsk = double.tryParse(asks.first[0].toString()) ?? 0.0;
 
         double bidVol = 0.0;
         double maxBidQty = 0.0;
@@ -336,6 +340,8 @@ class MarketDataService {
       bidAskImbalance: imbalance,
       topBidWall: topBidWall,
       topAskWall: topAskWall,
+      bestBid: bestBid,
+      bestAsk: bestAsk,
       fundingRate: fundingRate,
       openInterest: openInterest,
       hasCryptoOrderFlow: hasOrderFlow,
@@ -393,7 +399,7 @@ class MarketDataService {
 
     // Traditional Asset (Gold, Silver, Forex)
     final yahooTicker = _toYahooSymbol(clean);
-    final yahooPrimaryInterval = primaryInterval == '4h' ? '1h' : primaryInterval;
+    final yahooPrimaryInterval = primaryInterval == '4h' ? '1h' : (primaryInterval == '3m' ? '1m' : primaryInterval);
 
     final yahooResults = await Future.wait([
       fetchYahooKlines(yahooTicker, interval: yahooPrimaryInterval, maxCandles: 300),

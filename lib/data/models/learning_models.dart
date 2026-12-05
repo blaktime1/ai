@@ -229,6 +229,8 @@ class OrderFlowSnapshot {
   final double bidAskImbalance; // -1.0 (heavy ask) to +1.0 (heavy bid)
   final double topBidWall;
   final double topAskWall;
+  final double bestBid;
+  final double bestAsk;
   final double? fundingRate;
   final double? openInterest;
   final String dxyTrend; // BULLISH | BEARISH | NEUTRAL
@@ -240,11 +242,60 @@ class OrderFlowSnapshot {
     this.bidAskImbalance = 0.0,
     this.topBidWall = 0.0,
     this.topAskWall = 0.0,
+    this.bestBid = 0.0,
+    this.bestAsk = 0.0,
     this.fundingRate,
     this.openInterest,
     this.dxyTrend = 'NEUTRAL',
     this.dxyChangePct = 0.0,
     this.hasCryptoOrderFlow = false,
     this.hasDxyContext = false,
+  });
+
+  double get liveSpreadPercent {
+    if (bestBid <= 0 || bestAsk <= 0 || bestAsk < bestBid) return 0.0;
+    return ((bestAsk - bestBid) / bestAsk) * 100.0;
+  }
+}
+
+class ScalpStrategyHit {
+  final String id; // vwap_ema | bb_squeeze | liquidity_sweep | stoch_orderflow
+  final String name;
+  final String bias; // BUY | SELL | NEUTRAL
+  final double strength; // 0.0 - 1.0
+  final String description;
+
+  const ScalpStrategyHit({
+    required this.id,
+    required this.name,
+    required this.bias,
+    required this.strength,
+    required this.description,
+  });
+}
+
+class ScalpAnalysisDetails {
+  final String timeframe; // 1m | 3m | 5m
+  final double stochK;
+  final double stochD;
+  final bool isSqueezeActive;
+  final double bbBandwidthPct;
+  final double spreadPct;
+  final double expectedRewardPct;
+  final bool passesSpreadFilter;
+  final String estimatedDuration;
+  final List<ScalpStrategyHit> strategyHits;
+
+  const ScalpAnalysisDetails({
+    required this.timeframe,
+    required this.stochK,
+    required this.stochD,
+    required this.isSqueezeActive,
+    required this.bbBandwidthPct,
+    required this.spreadPct,
+    required this.expectedRewardPct,
+    required this.passesSpreadFilter,
+    required this.estimatedDuration,
+    required this.strategyHits,
   });
 }

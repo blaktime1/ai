@@ -6,6 +6,7 @@ import 'ai_chat_screen.dart';
 import 'signals_screen.dart';
 import 'converter_screen.dart';
 import 'home_market_screen.dart';
+import 'scalp_scanner_screen.dart';
 import 'settings_screen.dart';
 
 class MainScreen extends StatefulWidget {
@@ -103,6 +104,14 @@ class MoreToolsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _buildOptionTile(
+            context,
+            icon: Icons.flash_on_rounded,
+            title: 'ماسح السكالبينج الفوري (1m / 3m / 5m) ⚡',
+            subtitle: 'تشغيل 4 استراتيجيات سكالبينج احترافية + فلتر السبريد على الذهب والكريبتو',
+            destination: const ScalpScannerScreen(),
+          ),
+          const SizedBox(height: 12),
           _buildOptionTile(
             context,
             icon: Icons.show_chart_rounded,

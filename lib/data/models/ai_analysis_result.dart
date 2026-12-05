@@ -14,6 +14,7 @@ class AiAnalysisResult {
   final AdaptiveWeights? adaptiveWeights;
   final int newlyResolvedCount;
   final String? dataSourceWarning;
+  final ScalpAnalysisDetails? scalpDetails;
 
   AiAnalysisResult({
     required this.symbol,
@@ -28,6 +29,7 @@ class AiAnalysisResult {
     this.adaptiveWeights,
     this.newlyResolvedCount = 0,
     this.dataSourceWarning,
+    this.scalpDetails,
   });
 
   factory AiAnalysisResult.fromJson(
@@ -40,6 +42,7 @@ class AiAnalysisResult {
     AdaptiveWeights? adaptiveWeights,
     int newlyResolvedCount = 0,
     String? dataSourceWarning,
+    ScalpAnalysisDetails? scalpDetails,
   }) {
     return AiAnalysisResult(
       symbol: json['symbol'] ?? 'UNKNOWN',
@@ -56,6 +59,7 @@ class AiAnalysisResult {
       adaptiveWeights: adaptiveWeights,
       newlyResolvedCount: newlyResolvedCount,
       dataSourceWarning: dataSourceWarning,
+      scalpDetails: scalpDetails,
     );
   }
 }

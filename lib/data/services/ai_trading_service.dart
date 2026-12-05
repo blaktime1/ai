@@ -10,10 +10,17 @@ import '../models/chat_message.dart';
 import '../models/learning_models.dart';
 import 'technical_analysis_engine.dart';
 import 'adaptive_learning_service.dart';
+import 'scalping_engine.dart';
 
 class AiTradingService {
   final http.Client _client = http.Client();
   final AdaptiveLearningService _learningService = AdaptiveLearningService();
+  final ScalpingEngine _scalpingEngine = ScalpingEngine();
+
+  bool _isScalpingTimeframe(String tf) {
+    final clean = tf.toLowerCase().trim();
+    return clean == '1m' || clean == '3m' || clean == '5m';
+  }
 
   /// Comprehensive Live Chart Technical Analysis with Multi-Timeframe, Order Flow,
   /// Walk-Forward Micro-Backtest, and On-Device Self-Learning from Past Mistakes.
@@ -31,6 +38,20 @@ class AiTradingService {
     String preferredProvider = 'openai',
     bool recordOutcome = true,
   }) async {
+    // Route micro-timeframes (1m, 3m, 5m) directly to the dedicated Scalping Engine
+    if (_isScalpingTimeframe(timeframe)) {
+      return await _scalpingEngine.analyzeScalp(
+        symbol: symbol,
+        timeframe: timeframe.toLowerCase().trim(),
+        candles: liveCandles,
+        anchor15mCandles: htf1hCandles,
+        anchor1hCandles: htf4hCandles,
+        orderFlow: orderFlow,
+        dataSourceWarning: dataSourceWarning,
+        recordOutcome: recordOutcome,
+      );
+    }
+
     // 1. Auto-resolve past OPEN trades on this symbol against actual subsequent market candles
     final learningOutcome = await _learningService.autoResolvePendingTrades(
       symbol: symbol,
@@ -758,6 +779,29 @@ Respond ONLY in valid JSON matching this schema:
     required String apiKey,
     double currentPrice = 0.0,
   }) async {
+    if (_isScalpingTimeframe(timeframe)) {
+      final scalpResult = await _scalpingEngine.analyzeScalp(
+        symbol: symbol,
+        timeframe: timeframe.toLowerCase().trim(),
+        candles: candles,
+      );
+      final p = scalpResult.primarySignal;
+      final bt = scalpResult.backtest;
+      return TradeSignal(
+        symbol: symbol,
+        direction: p.direction,
+        riskLevel: p.isWait ? 'Low' : 'High',
+        entry: p.isWait ? 'انتظار الفلتر' : p.entryFrom.toStringAsFixed(2),
+        stopLoss: p.stopLoss.toStringAsFixed(2),
+        takeProfit1: p.takeProfits[0].toStringAsFixed(2),
+        takeProfit2: p.takeProfits[1].toStringAsFixed(2),
+        timestamp: DateTime.now(),
+        currentPrice: currentPrice > 0 ? currentPrice : scalpResult.currentPrice,
+        backtestWinRate: (bt != null && bt.totalSignals > 0) ? bt.winRate : null,
+        reasonNote: p.setupDescription,
+      );
+    }
+
     final outcome = await _learningService.autoResolvePendingTrades(
       symbol: symbol,
       timeframe: timeframe,

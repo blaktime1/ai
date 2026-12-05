@@ -941,4 +941,17 @@ class TechnicalAnalysisEngine {
     }
     return result;
   }
+
+  static List<double> calculateWilderRsiSeries(List<double> closes, int period) =>
+      _calculateWilderRsiSeries(closes, period);
+  static double calculateWilderAtr(List<CandleData> candles, int period) =>
+      _calculateWilderAtr(candles, period);
+  static double calculateAdx(List<CandleData> candles, int period) =>
+      _calculateAdx(candles, period);
+  static double calculateVwap(List<CandleData> candles) => _calculateVwap(candles);
+  static double calculateVpoc(List<CandleData> candles) => _calculateVpoc(candles);
+  static double calculateSma(List<double> data, int period) => _calculateSMA(data, period);
+  static double calculateEma(List<double> data, int period) => _calculateEMA(data, period);
+  static List<double> calculateEmaSeries(List<double> data, int period) =>
+      _calculateEmaSeries(data, period);
 }

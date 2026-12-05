@@ -6,6 +6,7 @@ import 'package:trading_chart_ai/data/models/learning_models.dart';
 import 'package:trading_chart_ai/data/services/technical_analysis_engine.dart';
 import 'package:trading_chart_ai/data/services/adaptive_learning_service.dart';
 import 'package:trading_chart_ai/data/services/ai_trading_service.dart';
+import 'package:trading_chart_ai/data/services/scalping_engine.dart';
 
 void main() {
   setUp(() {
@@ -226,6 +227,98 @@ void main() {
       final parsed = AiAnalysisResult.fromJson(json);
       expect(parsed.primarySignal.isWait, isTrue);
       expect(parsed.primarySignal.isBuy, isFalse);
+    });
+  });
+
+  group('Specialized Scalping Engine Tests', () {
+    test('Evaluates all 4 scalping strategies and produces tight SL/TP on 1m trend', () async {
+      final service = AiTradingService();
+      final candles = List.generate(120, (i) {
+        final base = 95000.0 + (i * 55.0);
+        // Simulate a small pullback on bar 118 and strong resume on bar 119
+        final close = i == 118 ? base - 45.0 : base + 30.0;
+        return CandleData(
+          openTime: 1700000000000 + (i * 60000),
+          open: base - 20.0,
+          high: close + 65.0,
+          low: base - 85.0,
+          close: close,
+          volume: i == 119 ? 5500.0 : 2000.0,
+        );
+      });
+
+      final result = await service.performDeepChartAnalysis(
+        symbol: 'BTCUSDT',
+        timeframe: '1m',
+        liveCandles: candles,
+        htf1hCandles: candles,
+        htf4hCandles: candles,
+        orderFlow: const OrderFlowSnapshot(
+          bidAskImbalance: 0.35,
+          bestBid: 101500.0,
+          bestAsk: 101510.0,
+          hasCryptoOrderFlow: true,
+        ),
+        apiKey: '',
+      );
+
+      expect(result.scalpDetails, isNotNull);
+      expect(result.scalpDetails!.strategyHits.length, equals(4));
+      expect(result.scalpDetails!.passesSpreadFilter, isTrue);
+      expect(result.primarySignal.direction, equals('BUY'));
+      expect(result.primarySignal.takeProfits.first, greaterThan(result.currentPrice));
+    });
+
+    test('Spread & Fee Filter rejects trade with WAIT when spread is too wide', () {
+      final candles = List.generate(90, (i) {
+        final price = 100.0 + (i * 0.05);
+        return CandleData(
+          openTime: 1700000000000 + (i * 60000),
+          open: price - 0.02,
+          high: price + 0.04,
+          low: price - 0.03,
+          close: price,
+          volume: 1000.0,
+        );
+      });
+
+      final eval = ScalpingEngine.evaluateScalpSetup(
+        symbol: 'TESTUSDT',
+        candles: candles,
+        orderFlow: const OrderFlowSnapshot(
+          bestBid: 104.0,
+          bestAsk: 105.0, // ~0.95% huge spread
+          hasCryptoOrderFlow: true,
+        ),
+      );
+
+      expect(eval.passesSpreadFilter, isFalse);
+      expect(eval.direction, equals('WAIT'));
+      expect(eval.waitReason, contains('السبريد'));
+    });
+
+    test('Scalping Micro-Backtest runs cleanly on 150 micro candles', () {
+      final candles = List.generate(150, (i) {
+        final wave = sin(i * 0.25) * 40.0;
+        final price = 95000.0 + (i * 30.0) + wave;
+        return CandleData(
+          openTime: 1700000000000 + (i * 300000),
+          open: price - 15.0,
+          high: price + 55.0,
+          low: price - 45.0,
+          close: price,
+          volume: 2500.0 + (i % 4) * 500.0,
+        );
+      });
+
+      final bt = ScalpingEngine.runScalpMicroBacktest(
+        symbol: 'BTCUSDT',
+        candles: candles,
+      );
+
+      expect(bt.sampleCandles, equals(150));
+      expect(bt.winRate, inInclusiveRange(0.0, 100.0));
+      expect(bt.profitFactor, greaterThanOrEqualTo(0.0));
     });
   });
 }

@@ -45,7 +45,7 @@ class _SignalsScreenState extends State<SignalsScreen> {
       ),
       body: Column(
         children: [
-          // Timeframe Filter Bar
+          // Timeframe Filter Bar (with 1m / 5m Scalping)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             color: AppTheme.surface,
@@ -53,30 +53,39 @@ class _SignalsScreenState extends State<SignalsScreen> {
               children: [
                 const Text('الإطار:', style: TextStyle(color: AppTheme.textSecondary, fontSize: 13, fontWeight: FontWeight.w600)),
                 const SizedBox(width: 10),
-                for (final tf in ['15m', '1h', '4h', '1d']) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: InkWell(
-                      onTap: () => signalsProv.setInterval(tf, settings.openAiApiKey),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: signalsProv.selectedInterval == tf ? AppTheme.primary : AppTheme.surfaceLight,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          tf,
-                          style: TextStyle(
-                            color: signalsProv.selectedInterval == tf ? Colors.black : AppTheme.textPrimary,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final tf in ['1m', '5m', '15m', '1h', '4h', '1d']) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: InkWell(
+                              onTap: () => signalsProv.setInterval(tf, settings.openAiApiKey),
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: signalsProv.selectedInterval == tf ? AppTheme.primary : AppTheme.surfaceLight,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  tf == '1m' || tf == '5m' ? '⚡ $tf' : tf,
+                                  style: TextStyle(
+                                    color: signalsProv.selectedInterval == tf ? Colors.black : AppTheme.textPrimary,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                        ],
+                      ],
                     ),
                   ),
-                ],
+                ),
               ],
             ),
           ),

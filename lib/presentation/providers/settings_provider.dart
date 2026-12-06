@@ -10,6 +10,7 @@ class SettingsProvider extends ChangeNotifier {
   String _telegramBotToken = '';
   String _telegramChatId = '';
   bool _telegramEnabled = false;
+  bool _telegramCommandsEnabled = true;
 
   String get openAiApiKey => _openAiApiKey;
   bool get hasApiKey => _openAiApiKey.trim().isNotEmpty;
@@ -19,6 +20,7 @@ class SettingsProvider extends ChangeNotifier {
   String get telegramBotToken => _telegramBotToken;
   String get telegramChatId => _telegramChatId;
   bool get telegramEnabled => _telegramEnabled;
+  bool get telegramCommandsEnabled => _telegramCommandsEnabled;
 
   SettingsProvider() {
     _loadPreferences();
@@ -32,6 +34,8 @@ class SettingsProvider extends ChangeNotifier {
     _telegramBotToken = prefs.getString(TelegramService.tokenPrefKey) ?? '';
     _telegramChatId = prefs.getString(TelegramService.chatIdPrefKey) ?? '';
     _telegramEnabled = prefs.getBool(TelegramService.enabledPrefKey) ?? false;
+    _telegramCommandsEnabled =
+        prefs.getBool(TelegramService.commandsEnabledPrefKey) ?? true;
     final favList = prefs.getStringList('favorite_symbols');
     if (favList != null) {
       _favoriteSymbols.clear();
@@ -51,14 +55,20 @@ class SettingsProvider extends ChangeNotifier {
     required String botToken,
     required String chatId,
     required bool enabled,
+    bool commandsEnabled = true,
   }) async {
     _telegramBotToken = botToken.trim();
     _telegramChatId = chatId.trim();
     _telegramEnabled = enabled;
+    _telegramCommandsEnabled = commandsEnabled;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(TelegramService.tokenPrefKey, _telegramBotToken);
     await prefs.setString(TelegramService.chatIdPrefKey, _telegramChatId);
     await prefs.setBool(TelegramService.enabledPrefKey, _telegramEnabled);
+    await prefs.setBool(
+      TelegramService.commandsEnabledPrefKey,
+      _telegramCommandsEnabled,
+    );
     notifyListeners();
   }
 

@@ -35,7 +35,10 @@ class ExecutionProvider extends ChangeNotifier {
   List<ManagedPosition> _positions = [];
   List<ExecutionLogEntry> _logs = [];
   bool _isBusy = false;
+  bool _isPollingTelegram = false;
+  int _lastTelegramUpdateId = 0;
   Timer? _loopTimer;
+  Timer? _telegramPollTimer;
 
   BotConfig get config => _config;
   double get paperBalance => _paperBalance;
@@ -109,10 +112,13 @@ class ExecutionProvider extends ChangeNotifier {
       } catch (_) {}
     }
 
+    _lastTelegramUpdateId = prefs.getInt(TelegramService.lastUpdateIdPrefKey) ?? 0;
+
     await refreshAccountSnapshot();
     if (_config.isAutoEnabled) {
       _startLoop();
     }
+    await configureTelegramPolling();
     notifyListeners();
   }
 
@@ -616,9 +622,282 @@ class ExecutionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  String _fmtPrice(double value, String symbol) {
+    if (value == 0) return '0.00';
+    final clean = symbol.toUpperCase();
+    if (clean.contains('EUR') || clean.contains('GBP') || value.abs() < 10) {
+      return value.toStringAsFixed(5);
+    }
+    return value.toStringAsFixed(2);
+  }
+
+  /// Start or stop the 5-second Telegram remote command polling loop
+  Future<void> configureTelegramPolling() async {
+    _telegramPollTimer?.cancel();
+    _telegramPollTimer = null;
+
+    final prefs = await _getPrefs();
+    if (prefs == null) return;
+    final enabled = prefs.getBool(TelegramService.enabledPrefKey) ?? false;
+    final commandsEnabled =
+        prefs.getBool(TelegramService.commandsEnabledPrefKey) ?? true;
+    final token = (prefs.getString(TelegramService.tokenPrefKey) ?? '').trim();
+    final chatId = (prefs.getString(TelegramService.chatIdPrefKey) ?? '').trim();
+
+    if (!enabled || !commandsEnabled || token.isEmpty || chatId.isEmpty) {
+      return;
+    }
+
+    _telegramPollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      pollTelegramCommandsNow();
+    });
+  }
+
+  /// Poll Telegram for pending authorized slash commands and reply immediately
+  Future<int> pollTelegramCommandsNow() async {
+    if (_isPollingTelegram) return 0;
+    _isPollingTelegram = true;
+    int executedCount = 0;
+
+    try {
+      final prefs = await _getPrefs();
+      if (prefs == null) return 0;
+
+      final enabled = prefs.getBool(TelegramService.enabledPrefKey) ?? false;
+      final commandsEnabled =
+          prefs.getBool(TelegramService.commandsEnabledPrefKey) ?? true;
+      final token = (prefs.getString(TelegramService.tokenPrefKey) ?? '').trim();
+      final chatId = (prefs.getString(TelegramService.chatIdPrefKey) ?? '').trim();
+
+      if (!enabled || !commandsEnabled || token.isEmpty || chatId.isEmpty) {
+        return 0;
+      }
+
+      final storedOffset =
+          prefs.getInt(TelegramService.lastUpdateIdPrefKey) ?? _lastTelegramUpdateId;
+      final batch = await _telegramService.fetchPendingCommands(
+        botToken: token,
+        allowedChatId: chatId,
+        offset: storedOffset > 0 ? storedOffset + 1 : null,
+      );
+
+      if (!batch.ok) return 0;
+
+      if (batch.nextOffset != null && batch.nextOffset! > 0) {
+        final maxSeen = batch.nextOffset! - 1;
+        if (maxSeen > _lastTelegramUpdateId) {
+          _lastTelegramUpdateId = maxSeen;
+          await prefs.setInt(TelegramService.lastUpdateIdPrefKey, maxSeen);
+        }
+      }
+
+      // On cold start (no previous saved offset), ignore stale commands older than 5 minutes
+      final int nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      for (final cmd in batch.commands) {
+        if (storedOffset == 0 && cmd.dateSeconds > 0 && (nowSec - cmd.dateSeconds) > 300) {
+          continue;
+        }
+        final reply = await handleTelegramCommand(cmd);
+        await _telegramService.sendMessage(
+          botToken: token,
+          chatId: chatId,
+          text: reply,
+        );
+        executedCount++;
+      }
+    } catch (_) {
+    } finally {
+      _isPollingTelegram = false;
+    }
+    return executedCount;
+  }
+
+  /// Execute one parsed authorized Telegram command and return formatted HTML reply
+  Future<String> handleTelegramCommand(TelegramIncomingCommand cmd) async {
+    _addLog('TELEGRAM', '📩 أمر تليجرام: ${cmd.rawText}');
+    await _saveState();
+    notifyListeners();
+
+    switch (cmd.command) {
+      case '/start':
+      case '/help':
+        return TelegramService.buildStartCommandsText();
+
+      case '/status':
+        final sess = currentSessionStatus;
+        final openCnt = activePositions.where((p) => p.isOpen).length;
+        final pendingCnt = activePositions.where((p) => p.isPending).length;
+        final lotDesc = _config.useDynamicRiskSizing
+            ? 'آلي (${_config.riskPerTradePercent.toStringAsFixed(1)}% مخاطرة)'
+            : 'ثابت (${_config.lotSize})';
+        return '📊 <b>حالة النظام والروبوت</b>\n'
+            '• الوضع: <code>${_config.mode.name.toUpperCase()}</code> | التلقائي: <b>${_config.isAutoEnabled ? "يعمل ✅" : "متوقف ⏸️"}</b>\n'
+            '• الرصيد: <code>\$${_accountSnapshot.balance.toStringAsFixed(2)}</code> | السيولة: <code>\$${currentEquity.toStringAsFixed(2)}</code>\n'
+            '• الربح/الخسارة اليومية: <code>${_dailyPnl >= 0 ? "+" : ""}\$${_dailyPnl.toStringAsFixed(2)}</code>\n'
+            '• الزوج النشط: <b>${_config.symbol}</b> (<code>${_config.timeframe}</code>) | اللوت: $lotDesc\n'
+            '• المراكز: $openCnt مفتوحة | $pendingCnt معلقة (الحد ${_config.maxOpenPositions})\n'
+            '• الجلسة: ${sess.sessionName}\n'
+            '• الأخبار: ${_newsShieldStatus.statusMessage}';
+
+      case '/positions':
+        final active = activePositions;
+        if (active.isEmpty) {
+          return '📭 لا توجد صفقات مفتوحة أو أوامر معلقة حالياً.';
+        }
+        final buf = StringBuffer('📋 <b>المراكز النشطة (${active.length}):</b>\n\n');
+        for (final pos in active) {
+          buf.writeln(
+            '• <b>${pos.symbol}</b> — <b>${pos.direction}</b> (${pos.status}) | Lot <code>${pos.lotSize}</code>\n'
+            '  الدخول: <code>${_fmtPrice(pos.entryPrice, pos.symbol)}</code> | SL: <code>${_fmtPrice(pos.stopLoss, pos.symbol)}</code> | TP1: <code>${_fmtPrice(pos.takeProfit1, pos.symbol)}</code>\n'
+            '  الربح العائم: <b>${pos.unrealizedPnl >= 0 ? "+" : ""}\$${pos.unrealizedPnl.toStringAsFixed(2)}</b>${pos.movedToBreakeven ? " (Breakeven 🛡️)" : ""}',
+          );
+        }
+        return buf.toString();
+
+      case '/guards':
+      case '/news':
+        await refreshEnvironmentGuards();
+        final sess = currentSessionStatus;
+        return '🛡️ <b>فحص الجلسات ودرع الأخبار</b>\n'
+            '• الجلسة الحالية: ${sess.sessionName} (${sess.utcHour.toString().padLeft(2, '0')}:00 UTC)\n'
+            '• فلتر الجلسات: ${_config.enableSessionFilter ? "${_config.sessionMode} — ${sess.isAllowed ? "مسموح ✅" : "ممنوع ❌"}" : "معطّل (كل الأوقات)"}\n'
+            '• درع الأخبار: ${_newsShieldStatus.statusMessage}';
+
+      case '/scan':
+      case '/analyze':
+        final sym = cmd.args.isNotEmpty
+            ? cmd.args[0].toUpperCase().replaceAll('/', '').trim()
+            : _config.symbol;
+        final tf = cmd.args.length > 1
+            ? cmd.args[1].toLowerCase().trim()
+            : _config.timeframe;
+        final bundle = await _marketService.fetchMarketBundle(sym, primaryInterval: tf);
+        if (bundle.primaryCandles.isEmpty) {
+          return '⚠️ تعذر جلب الشموع الحية للزوج <b>$sym</b> ($tf). تحقق من رمز الزوج والاتصال.';
+        }
+        final analysis = await _aiService.performDeepChartAnalysis(
+          symbol: sym,
+          timeframe: tf,
+          liveCandles: bundle.primaryCandles,
+          htf1hCandles: bundle.htf1hCandles,
+          htf4hCandles: bundle.htf4hCandles,
+          htf1dCandles: bundle.htf1dCandles,
+          orderFlow: bundle.orderFlow,
+          dataSourceWarning: bundle.dataSourceWarning,
+          apiKey: '',
+        );
+        final p = analysis.primarySignal;
+        final tp1 = p.takeProfits.isNotEmpty ? _fmtPrice(p.takeProfits[0], sym) : '-';
+        final tp2 = p.takeProfits.length > 1 ? _fmtPrice(p.takeProfits[1], sym) : '-';
+        final tp3 = p.takeProfits.length > 2 ? _fmtPrice(p.takeProfits[2], sym) : '-';
+        return '🔍 <b>تحليل $sym ($tf)</b>\n'
+            '• القرار: <b>${p.direction}</b> (ثقة <b>${p.favourability}%</b>)\n'
+            '• السعر الحالي: <code>${_fmtPrice(analysis.currentPrice, sym)}</code>\n'
+            '• الدخول: <code>${_fmtPrice(p.entryFrom, sym)}</code> - <code>${_fmtPrice(p.entryTo, sym)}</code>\n'
+            '• وقف الخسارة SL: <code>${_fmtPrice(p.stopLoss, sym)}</code>\n'
+            '• الأهداف: TP1=<code>$tp1</code> | TP2=<code>$tp2</code> | TP3=<code>$tp3</code>\n'
+            '💡 ${p.setupDescription}\n'
+            '📌 ${p.reasoning.split('\n').first}';
+
+      case '/scalp':
+        var tf = cmd.args.isNotEmpty ? cmd.args[0].toLowerCase().trim() : _config.timeframe;
+        if (tf != '1m' && tf != '3m' && tf != '5m') tf = '5m';
+        const pairs = ['XAUUSD', 'BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'EURUSD'];
+        final buf = StringBuffer('⚡ <b>ماسح السكالبينج ($tf):</b>\n\n');
+        for (final sym in pairs) {
+          final bundle = await _marketService.fetchMarketBundle(sym, primaryInterval: tf);
+          if (bundle.primaryCandles.isEmpty) {
+            buf.writeln('• $sym: تعذر جلب البيانات');
+            continue;
+          }
+          final analysis = await _aiService.performDeepChartAnalysis(
+            symbol: sym,
+            timeframe: tf,
+            liveCandles: bundle.primaryCandles,
+            htf1hCandles: bundle.htf1hCandles,
+            htf4hCandles: bundle.htf4hCandles,
+            orderFlow: bundle.orderFlow,
+            apiKey: '',
+          );
+          final p = analysis.primarySignal;
+          final tp1 = p.takeProfits.isNotEmpty ? _fmtPrice(p.takeProfits[0], sym) : '-';
+          buf.writeln(
+            '• <b>$sym</b>: <b>${p.direction}</b> (${p.favourability}%) | دخول <code>${_fmtPrice(p.entryFrom, sym)}</code> | SL <code>${_fmtPrice(p.stopLoss, sym)}</code> | TP1 <code>$tp1</code>',
+          );
+        }
+        return buf.toString();
+
+      case '/execute':
+      case '/trade':
+        final sym = cmd.args.isNotEmpty
+            ? cmd.args[0].toUpperCase().replaceAll('/', '').trim()
+            : _config.symbol;
+        final tf = cmd.args.length > 1
+            ? cmd.args[1].toLowerCase().trim()
+            : _config.timeframe;
+        await refreshEnvironmentGuards();
+        final sess = NewsSessionService.evaluateSession(
+          DateTime.now().toUtc(),
+          symbol: sym,
+          sessionMode: _config.sessionMode,
+          enabled: _config.enableSessionFilter,
+        );
+        if (!sess.isAllowed) {
+          return '🕒 تم رفض التنفيذ لـ <b>$sym</b>: ${sess.description}';
+        }
+        if (_newsShieldStatus.isBlocked) {
+          return '🛡️ تم رفض التنفيذ لـ <b>$sym</b> بسبب درع الأخبار:\n${_newsShieldStatus.statusMessage}';
+        }
+        if (activePositions.length >= _config.maxOpenPositions) {
+          return '⚠️ وصلت للحد الأقصى للصفقات المفتوحة (${_config.maxOpenPositions}). أغلق مركزاً أو أرسل /positions.';
+        }
+        final bundle = await _marketService.fetchMarketBundle(sym, primaryInterval: tf);
+        if (bundle.primaryCandles.isEmpty) {
+          return '⚠️ تعذر جلب بيانات السوق الحية للزوج <b>$sym</b>.';
+        }
+        final analysis = await _aiService.performDeepChartAnalysis(
+          symbol: sym,
+          timeframe: tf,
+          liveCandles: bundle.primaryCandles,
+          htf1hCandles: bundle.htf1hCandles,
+          htf4hCandles: bundle.htf4hCandles,
+          htf1dCandles: bundle.htf1dCandles,
+          orderFlow: bundle.orderFlow,
+          apiKey: '',
+        );
+        if (analysis.primarySignal.isWait) {
+          return '⏳ حالة <b>$sym ($tf)</b> الآن <b>WAIT</b> ولا ينصح بالدخول:\n${analysis.primarySignal.reasoning.split('\n').first}';
+        }
+        final ok = await executeSignal(analysis);
+        return ok
+            ? '✅ تم إرسال أمر التنفيذ لـ <b>$sym ($tf)</b> (${analysis.primarySignal.direction}) بنجاح.'
+            : '⚠️ فشل تنفيذ صفقة <b>$sym</b>. راجع سجل الأخطاء عبر /status.';
+
+      case '/bot_on':
+        if (!_config.acceptedLocalResponsibility) {
+          return '⚠️ لا يمكن تشغيل التداول التلقائي قبل تفعيل إقرار المسؤولية المحلية من داخل التطبيق أولاً.';
+        }
+        await toggleAutoBot(true);
+        return '🚀 تم تشغيل التداول التلقائي على <b>${_config.symbol}</b> (<code>${_config.timeframe}</code>) بنجاح.';
+
+      case '/bot_off':
+        await toggleAutoBot(false);
+        return '⏸️ تم إيقاف التداول التلقائي بناءً على أمرك.';
+
+      case '/kill':
+      case '/close_all':
+        await killSwitchAll();
+        return '🚨 تم تنفيذ <b>Kill Switch</b>: إيقاف البوت التلقائي وإغلاق/إلغاء جميع الصفقات.';
+
+      default:
+        return '❓ أمر غير معروف: <code>${cmd.command}</code>\nأرسل /start لعرض جميع الأوامر المتاحة.';
+    }
+  }
+
   @override
   void dispose() {
     _stopLoop();
+    _telegramPollTimer?.cancel();
     super.dispose();
   }
 }

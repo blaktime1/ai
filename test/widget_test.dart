@@ -11,6 +11,7 @@ import 'package:trading_chart_ai/data/services/ai_trading_service.dart';
 import 'package:trading_chart_ai/data/services/mt5_execution_service.dart';
 import 'package:trading_chart_ai/data/services/news_session_service.dart';
 import 'package:trading_chart_ai/data/services/scalping_engine.dart';
+import 'package:trading_chart_ai/data/services/telegram_service.dart';
 import 'package:trading_chart_ai/presentation/providers/execution_provider.dart';
 
 void main() {
@@ -532,6 +533,77 @@ void main() {
       );
       expect(safeBefore.isBlocked, isFalse);
       expect(safeBefore.minutesAway, equals(120));
+    });
+
+    test('TelegramService.parseUpdate enforces Chat ID authorization and extracts commands/args', () {
+      final unauthorized = TelegramService.parseUpdate({
+        'update_id': 101,
+        'message': {
+          'date': 1796550000,
+          'chat': {'id': 999999},
+          'text': '/kill',
+        },
+      }, expectedChatId: '123456');
+      expect(unauthorized, isNull);
+
+      final authorized = TelegramService.parseUpdate({
+        'update_id': 102,
+        'message': {
+          'date': 1796550001,
+          'chat': {'id': 123456},
+          'text': '/scan@TradexBot XAUUSD 5m',
+        },
+      }, expectedChatId: '123456');
+      expect(authorized, isNotNull);
+      expect(authorized!.command, equals('/scan'));
+      expect(authorized.args, equals(['XAUUSD', '5m']));
+    });
+
+    test('ExecutionProvider.handleTelegramCommand replies to /start with all commands and handles /status and /kill', () async {
+      final exec = ExecutionProvider();
+
+      final startReply = await exec.handleTelegramCommand(
+        const TelegramIncomingCommand(
+          updateId: 1,
+          chatId: '123456',
+          rawText: '/start',
+          command: '/start',
+          args: [],
+          dateSeconds: 1796550000,
+        ),
+      );
+      expect(startReply, contains('/status'));
+      expect(startReply, contains('/positions'));
+      expect(startReply, contains('/scan'));
+      expect(startReply, contains('/scalp'));
+      expect(startReply, contains('/execute'));
+      expect(startReply, contains('/kill'));
+
+      final statusReply = await exec.handleTelegramCommand(
+        const TelegramIncomingCommand(
+          updateId: 2,
+          chatId: '123456',
+          rawText: '/status',
+          command: '/status',
+          args: [],
+          dateSeconds: 1796550001,
+        ),
+      );
+      expect(statusReply, contains('10000.00'));
+      expect(statusReply, contains('XAUUSD'));
+
+      final killReply = await exec.handleTelegramCommand(
+        const TelegramIncomingCommand(
+          updateId: 3,
+          chatId: '123456',
+          rawText: '/kill',
+          command: '/kill',
+          args: [],
+          dateSeconds: 1796550002,
+        ),
+      );
+      expect(killReply, contains('Kill Switch'));
+      exec.dispose();
     });
   });
 }

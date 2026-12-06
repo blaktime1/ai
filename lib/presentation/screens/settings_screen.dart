@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/services/telegram_service.dart';
+import '../providers/execution_provider.dart';
 import '../providers/settings_provider.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -17,8 +18,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _tgChatController;
   final TelegramService _telegramService = TelegramService();
   bool _tgEnabled = false;
+  bool _tgCommandsEnabled = true;
   bool _tgInitialized = false;
   bool _tgTesting = false;
+  bool _tgSyncing = false;
 
   @override
   void initState() {
@@ -28,6 +31,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _tgTokenController = TextEditingController(text: settings.telegramBotToken);
     _tgChatController = TextEditingController(text: settings.telegramChatId);
     _tgEnabled = settings.telegramEnabled;
+    _tgCommandsEnabled = settings.telegramCommandsEnabled;
   }
 
   @override
@@ -46,6 +50,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _tgTokenController.text = settings.telegramBotToken;
       _tgChatController.text = settings.telegramChatId;
       _tgEnabled = settings.telegramEnabled;
+      _tgCommandsEnabled = settings.telegramCommandsEnabled;
       _tgInitialized = true;
     }
 
@@ -209,21 +214,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                Row(
+                const SizedBox(height: 10),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  activeThumbColor: AppTheme.gold,
+                  title: const Text(
+                    'تفعيل أوامر التحكم عن بُعد (/start, /status, /scan, /kill)',
+                    style: TextStyle(color: AppTheme.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'يستقبل الأوامر من Chat ID المعتمد فقط كل 5 ثوانٍ طالما التطبيق مفتوح',
+                    style: TextStyle(color: AppTheme.textSecondary, fontSize: 10.5),
+                  ),
+                  value: _tgCommandsEnabled,
+                  onChanged: (v) => setState(() => _tgCommandsEnabled = v),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     ElevatedButton(
                       onPressed: () async {
                         final messenger = ScaffoldMessenger.of(context);
+                        final exec = context.read<ExecutionProvider>();
                         await settings.setTelegramConfig(
                           botToken: _tgTokenController.text,
                           chatId: _tgChatController.text,
                           enabled: _tgEnabled,
+                          commandsEnabled: _tgCommandsEnabled,
                         );
+                        await exec.configureTelegramPolling();
                         if (!mounted) return;
                         messenger.showSnackBar(
                           const SnackBar(
-                            content: Text('✅ تم حفظ إعدادات تليجرام'),
+                            content: Text('✅ تم حفظ إعدادات وأوامر تليجرام'),
                             backgroundColor: Color(0xFF1A1A1A),
                           ),
                         );
@@ -235,22 +261,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       child: const Text('حفظ التليجرام', style: TextStyle(fontWeight: FontWeight.w800)),
                     ),
-                    const SizedBox(width: 10),
                     OutlinedButton.icon(
                       onPressed: _tgTesting
                           ? null
                           : () async {
                               final messenger = ScaffoldMessenger.of(context);
+                              final exec = context.read<ExecutionProvider>();
                               setState(() => _tgTesting = true);
                               await settings.setTelegramConfig(
                                 botToken: _tgTokenController.text,
                                 chatId: _tgChatController.text,
                                 enabled: _tgEnabled,
+                                commandsEnabled: _tgCommandsEnabled,
                               );
+                              await _telegramService.syncBotCommands(
+                                botToken: _tgTokenController.text,
+                              );
+                              await exec.configureTelegramPolling();
                               final res = await _telegramService.sendMessage(
                                 botToken: _tgTokenController.text,
                                 chatId: _tgChatController.text,
-                                text: '🚀 <b>AI TRADEX TRADING</b>\nتم ربط بوت تنبيهات تليجرام بنجاح ✅',
+                                text: TelegramService.buildStartCommandsText(),
                               );
                               if (!mounted) return;
                               setState(() => _tgTesting = false);
@@ -273,7 +304,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.gold),
                             )
                           : const Icon(Icons.bolt_rounded, size: 16),
-                      label: const Text('إرسال تجربة 📲', style: TextStyle(fontWeight: FontWeight.w800)),
+                      label: const Text('اختبار ومزامنة الأوامر 📲', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _tgSyncing
+                          ? null
+                          : () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              final exec = context.read<ExecutionProvider>();
+                              setState(() => _tgSyncing = true);
+                              await settings.setTelegramConfig(
+                                botToken: _tgTokenController.text,
+                                chatId: _tgChatController.text,
+                                enabled: _tgEnabled,
+                                commandsEnabled: _tgCommandsEnabled,
+                              );
+                              final count = await exec.pollTelegramCommandsNow();
+                              if (!mounted) return;
+                              setState(() => _tgSyncing = false);
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text('🔄 تم فحص تليجرام — الأوامر المنفذة: $count'),
+                                  backgroundColor: const Color(0xFF1A1A1A),
+                                ),
+                              );
+                            },
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Colors.white24),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: _tgSyncing
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.sync_rounded, size: 16),
+                      label: const Text('فحص الأوامر الآن', style: TextStyle(fontWeight: FontWeight.w700)),
                     ),
                   ],
                 ),

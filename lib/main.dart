@@ -5,6 +5,7 @@ import 'presentation/providers/market_provider.dart';
 import 'presentation/providers/signals_provider.dart';
 import 'presentation/providers/ai_analyze_provider.dart';
 import 'presentation/providers/ai_chat_provider.dart';
+import 'presentation/providers/execution_provider.dart';
 import 'presentation/providers/settings_provider.dart';
 import 'presentation/screens/main_screen.dart';
 
@@ -25,6 +26,7 @@ class TradingChartAiApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => SignalsProvider()),
         ChangeNotifierProvider(create: (_) => AiAnalyzeProvider()),
         ChangeNotifierProvider(create: (_) => AiChatProvider()),
+        ChangeNotifierProvider(create: (_) => ExecutionProvider()),
       ],
       child: MaterialApp(
         title: 'AI TRADEX TRADING',

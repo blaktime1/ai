@@ -6,7 +6,9 @@ import '../../data/models/ai_analysis_result.dart';
 import '../../data/services/ai_trading_service.dart';
 import '../../data/services/market_data_service.dart';
 import '../providers/settings_provider.dart';
+import '../providers/execution_provider.dart';
 import '../widgets/trading_chart_widget.dart';
+import 'auto_trader_screen.dart';
 
 class ChartsScreen extends StatefulWidget {
   const ChartsScreen({super.key});
@@ -591,6 +593,54 @@ class _ChartsScreenState extends State<ChartsScreen> {
                         ],
                       ),
                     ),
+                    if (!isWait) ...[
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.gold,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          icon: const Icon(Icons.bolt_rounded),
+                          label: Text(
+                            'تنفيذ على المحفظة / MT5 ⚡ (${primary.direction} ${primary.orderType})',
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5),
+                          ),
+                          onPressed: () async {
+                            final execProvider = context.read<ExecutionProvider>();
+                            final rootContext = this.context;
+                            final messenger = ScaffoldMessenger.of(rootContext);
+                            final navigator = Navigator.of(rootContext);
+                            Navigator.pop(context);
+                            final ok = await execProvider.executeSignal(analysis);
+                            if (!mounted) return;
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  ok
+                                      ? '✅ تم إرسال الصفقة (${primary.direction} ${analysis.symbol}) بنجاح'
+                                      : '⚠️ تعذّر تنفيذ الصفقة — راجع سجل التنفيذ في صفحة البوت',
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                                ),
+                                backgroundColor: const Color(0xFF1A1A1A),
+                                action: SnackBarAction(
+                                  label: 'فتح البوت',
+                                  textColor: AppTheme.gold,
+                                  onPressed: () {
+                                    navigator.push(
+                                      MaterialPageRoute(builder: (_) => const AutoTraderScreen()),
+                                    );
+                                  },
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

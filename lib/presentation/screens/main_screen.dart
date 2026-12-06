@@ -7,6 +7,7 @@ import 'signals_screen.dart';
 import 'converter_screen.dart';
 import 'home_market_screen.dart';
 import 'scalp_scanner_screen.dart';
+import 'auto_trader_screen.dart';
 import 'settings_screen.dart';
 
 class MainScreen extends StatefulWidget {
@@ -104,6 +105,14 @@ class MoreToolsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _buildOptionTile(
+            context,
+            icon: Icons.smart_toy_rounded,
+            title: 'روبوت التداول التلقائي وربط MT5 🤖',
+            subtitle: 'تنفيذ وإدارة وإلغاء الصفقات آلياً (Paper / MetaApi / جسر .mq5)',
+            destination: const AutoTraderScreen(),
+          ),
+          const SizedBox(height: 12),
           _buildOptionTile(
             context,
             icon: Icons.flash_on_rounded,

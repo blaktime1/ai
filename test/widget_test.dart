@@ -1,15 +1,21 @@
 import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trading_chart_ai/data/models/candle_data.dart';
 import 'package:trading_chart_ai/data/models/ai_analysis_result.dart';
 import 'package:trading_chart_ai/data/models/learning_models.dart';
 import 'package:trading_chart_ai/data/services/technical_analysis_engine.dart';
 import 'package:trading_chart_ai/data/services/adaptive_learning_service.dart';
 import 'package:trading_chart_ai/data/services/ai_trading_service.dart';
+import 'package:trading_chart_ai/data/services/mt5_execution_service.dart';
 import 'package:trading_chart_ai/data/services/scalping_engine.dart';
+import 'package:trading_chart_ai/presentation/providers/execution_provider.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     AdaptiveLearningService.resetInMemoryForTest();
   });
 
@@ -319,6 +325,115 @@ void main() {
       expect(bt.sampleCandles, equals(150));
       expect(bt.winRate, inInclusiveRange(0.0, 100.0));
       expect(bt.profitFactor, greaterThanOrEqualTo(0.0));
+    });
+  });
+
+  group('Local Auto-Trading & MT5 Execution Hub Tests', () {
+    test('Calculates MT5 symbols and floating PnL with proper contract sizes', () {
+      expect(Mt5ExecutionService.toMt5Symbol('BTCUSDT'), equals('BTCUSD'));
+      expect(Mt5ExecutionService.toMt5Symbol('XAU/USD'), equals('XAUUSD'));
+
+      // Gold: 0.01 lot * 100 oz/lot * +$10 move = +$10.00
+      final goldPnl = Mt5ExecutionService.calculateFloatingPnl(
+        symbol: 'XAUUSD',
+        direction: 'BUY',
+        entryPrice: 2650.0,
+        livePrice: 2660.0,
+        lotSize: 0.01,
+      );
+      expect(goldPnl, closeTo(10.0, 0.001));
+
+      // Crypto partial-closed SELL: 1.0 lot * 1 coin * +$200 drop * 0.5 = +$100
+      final btcPartial = Mt5ExecutionService.calculateFloatingPnl(
+        symbol: 'BTCUSDT',
+        direction: 'SELL',
+        entryPrice: 95000.0,
+        livePrice: 94800.0,
+        lotSize: 1.0,
+        isPartialClosed: true,
+      );
+      expect(btcPartial, closeTo(100.0, 0.001));
+    });
+
+    test('Executes Paper BUY signal, blocks WAIT, moves to Breakeven at TP1, and Kill Switch clears all', () async {
+      final exec = ExecutionProvider();
+
+      final waitAnalysis = AiAnalysisResult(
+        symbol: 'XAUUSD',
+        currentPrice: 2650.0,
+        primarySignal: PrimarySignal(
+          direction: 'WAIT',
+          orderType: 'WAIT_CONFIRMATION',
+          entryFrom: 2650.0,
+          entryTo: 2652.0,
+          stopLoss: 2640.0,
+          takeProfits: const [2660.0, 2670.0],
+          setupDescription: 'Range',
+          favourability: 45,
+          reasoning: 'Chop',
+          generalAnalysis: 'Wait',
+        ),
+        counterTrade: CounterTrade(
+          direction: 'WAIT',
+          orderType: 'NONE',
+          entryFrom: 2650.0,
+          entryTo: 2650.0,
+          stopLoss: 2640.0,
+          takeProfit: 2660.0,
+          riskLevel: 'LOW',
+          description: 'None',
+        ),
+        aiRecommendation: 'Hold',
+      );
+
+      expect(await exec.executeSignal(waitAnalysis), isFalse);
+      expect(exec.activePositions, isEmpty);
+
+      final buyAnalysis = AiAnalysisResult(
+        symbol: 'XAUUSD',
+        currentPrice: 2650.0,
+        primarySignal: PrimarySignal(
+          direction: 'BUY',
+          orderType: 'MARKET_BUY',
+          entryFrom: 2650.0,
+          entryTo: 2651.0,
+          stopLoss: 2640.0,
+          takeProfits: const [2660.0, 2675.0],
+          setupDescription: 'Breakout BUY',
+          favourability: 84,
+          reasoning: 'Strong momentum',
+          generalAnalysis: 'Go long',
+        ),
+        counterTrade: CounterTrade(
+          direction: 'SELL',
+          orderType: 'SELL_LIMIT',
+          entryFrom: 2675.0,
+          entryTo: 2678.0,
+          stopLoss: 2685.0,
+          takeProfit: 2655.0,
+          riskLevel: 'MEDIUM',
+          description: 'Hedge',
+        ),
+        aiRecommendation: 'Buy breakout',
+      );
+
+      expect(await exec.executeSignal(buyAnalysis), isTrue);
+      expect(exec.activePositions.length, equals(1));
+
+      // Hit TP1 -> partial close 50% (+5.00 USD on 0.01 lot) + move SL to Breakeven (2650.0)
+      await exec.evaluatePositionsAtPrice('XAUUSD', 2660.0);
+      expect(exec.activePositions.length, equals(1));
+      expect(exec.activePositions.first.partialClosed, isTrue);
+      expect(exec.activePositions.first.movedToBreakeven, isTrue);
+      expect(exec.activePositions.first.stopLoss, equals(2650.0));
+      expect(exec.paperBalance, closeTo(10005.0, 0.01));
+
+      // Emergency Kill Switch disables bot and closes all remaining positions
+      await exec.killSwitchAll();
+      expect(exec.activePositions, isEmpty);
+      expect(exec.closedPositions.length, equals(1));
+      expect(exec.config.isAutoEnabled, isFalse);
+      exec.dispose();
     });
   });
 }

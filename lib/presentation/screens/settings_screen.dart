@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/services/telegram_service.dart';
 import '../providers/settings_provider.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -12,23 +13,41 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _apiKeyController;
+  late final TextEditingController _tgTokenController;
+  late final TextEditingController _tgChatController;
+  final TelegramService _telegramService = TelegramService();
+  bool _tgEnabled = false;
+  bool _tgInitialized = false;
+  bool _tgTesting = false;
 
   @override
   void initState() {
     super.initState();
     final settings = context.read<SettingsProvider>();
     _apiKeyController = TextEditingController(text: settings.openAiApiKey);
+    _tgTokenController = TextEditingController(text: settings.telegramBotToken);
+    _tgChatController = TextEditingController(text: settings.telegramChatId);
+    _tgEnabled = settings.telegramEnabled;
   }
 
   @override
   void dispose() {
     _apiKeyController.dispose();
+    _tgTokenController.dispose();
+    _tgChatController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
+    if (!_tgInitialized &&
+        (_tgTokenController.text.isEmpty && settings.telegramBotToken.isNotEmpty)) {
+      _tgTokenController.text = settings.telegramBotToken;
+      _tgChatController.text = settings.telegramChatId;
+      _tgEnabled = settings.telegramEnabled;
+      _tgInitialized = true;
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -106,6 +125,157 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     child: const Text('حفظ المفتاح', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w700)),
                   ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // Telegram Instant Alerts Card
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppTheme.gold.withValues(alpha: 0.4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppTheme.gold.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.send_rounded, color: AppTheme.gold, size: 20),
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'تنبيهات تليجرام الفورية (Telegram Bot)',
+                        style: TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w700, fontSize: 15),
+                      ),
+                    ),
+                    Switch(
+                      value: _tgEnabled,
+                      activeThumbColor: AppTheme.gold,
+                      onChanged: (v) => setState(() => _tgEnabled = v),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'يرسل إشعاراً فورياً إلى حسابك أو قناتك عند فتح أي صفقة، تحقق TP1 ونقل الوقف للدخول، إغلاق TP2/SL، تفعيل Kill Switch، أو إرسال إشارة السكالبينج.',
+                  style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, height: 1.4),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _tgTokenController,
+                  obscureText: true,
+                  style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13.5, fontFamily: 'monospace'),
+                  decoration: InputDecoration(
+                    labelText: 'Bot Token (من BotFather)',
+                    labelStyle: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                    hintText: '123456789:ABCdef...',
+                    hintStyle: const TextStyle(color: AppTheme.textMuted),
+                    filled: true,
+                    fillColor: AppTheme.background,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: AppTheme.border),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _tgChatController,
+                  style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13.5, fontFamily: 'monospace'),
+                  decoration: InputDecoration(
+                    labelText: 'Chat ID',
+                    labelStyle: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                    hintText: 'مثال: 987654321 أو -100...',
+                    hintStyle: const TextStyle(color: AppTheme.textMuted),
+                    filled: true,
+                    fillColor: AppTheme.background,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: AppTheme.border),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    ElevatedButton(
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        await settings.setTelegramConfig(
+                          botToken: _tgTokenController.text,
+                          chatId: _tgChatController.text,
+                          enabled: _tgEnabled,
+                        );
+                        if (!mounted) return;
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Text('✅ تم حفظ إعدادات تليجرام'),
+                            backgroundColor: Color(0xFF1A1A1A),
+                          ),
+                        );
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.gold,
+                        foregroundColor: Colors.black,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      child: const Text('حفظ التليجرام', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      onPressed: _tgTesting
+                          ? null
+                          : () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              setState(() => _tgTesting = true);
+                              await settings.setTelegramConfig(
+                                botToken: _tgTokenController.text,
+                                chatId: _tgChatController.text,
+                                enabled: _tgEnabled,
+                              );
+                              final res = await _telegramService.sendMessage(
+                                botToken: _tgTokenController.text,
+                                chatId: _tgChatController.text,
+                                text: '🚀 <b>AI TRADEX TRADING</b>\nتم ربط بوت تنبيهات تليجرام بنجاح ✅',
+                              );
+                              if (!mounted) return;
+                              setState(() => _tgTesting = false);
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(res['message']?.toString() ?? ''),
+                                  backgroundColor: const Color(0xFF1A1A1A),
+                                ),
+                              );
+                            },
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(color: AppTheme.gold.withValues(alpha: 0.5)),
+                        foregroundColor: AppTheme.gold,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: _tgTesting
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.gold),
+                            )
+                          : const Icon(Icons.bolt_rounded, size: 16),
+                      label: const Text('إرسال تجربة 📲', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  ],
                 ),
               ],
             ),

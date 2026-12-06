@@ -580,6 +580,8 @@ class ScalpingEngine {
     final isBuy = eval.direction == 'BUY';
 
     if (isWait) {
+      final slPct = price > 0 ? ((price - eval.stopLoss).abs() / price) * 100.0 : 0.0;
+      final tp1Pct = price > 0 ? ((eval.tp1 - price).abs() / price) * 100.0 : 0.0;
       return AiAnalysisResult(
         symbol: symbol,
         indicators: indicators,
@@ -594,16 +596,16 @@ class ScalpingEngine {
         primarySignal: PrimarySignal(
           direction: 'WAIT',
           orderType: 'WAIT_SCALP_TRIGGER',
-          entryFrom: indicators.support1,
-          entryTo: indicators.resistance1,
+          entryFrom: eval.entryFrom,
+          entryTo: eval.entryTo,
           stopLoss: eval.stopLoss,
           takeProfits: [eval.tp1, eval.tp2, eval.tp3],
           setupDescription: 'وضع حماية السكالبينج (WAIT — $timeframe)',
           favourability: eval.confidence,
           reasoning:
-              '${eval.waitReason}\n\n• عرض النطاق BB Bandwidth: ${eval.bbBandwidthPct.toStringAsFixed(2)}% ${eval.isSqueezeActive ? "(انكماش جاهز للانفجار)" : ""}\n• الهدف المتوقع: ${eval.expectedRewardPct.toStringAsFixed(2)}% مقابل سبريد: ${eval.spreadPct.toStringAsFixed(3)}%',
+              '${eval.waitReason}\n\n• عرض النطاق BB Bandwidth: ${eval.bbBandwidthPct.toStringAsFixed(2)}% ${eval.isSqueezeActive ? "(انكماش جاهز للانفجار)" : ""}\n• مسافة وقف الخسارة المتوقع (SL): ${slPct.toStringAsFixed(2)}% | هدف TP1 المتوقع: +${tp1Pct.toStringAsFixed(2)}% مقابل سبريد: ${eval.spreadPct.toStringAsFixed(3)}%',
           generalAnalysis:
-              'محرك السكالبينج يرفض المقامرة على الشموع العشوائية. انتظر انطلاق إحدى الاستراتيجيات الأربع مع تغطية السبريد.',
+              'محرك السكالبينج يرفض الدخول قبل التأكيد؛ مستويات الخطة المرجعية محسوبة بدقة لوضعها عند كسر المقاومة/الدعم فقط.',
         ),
         counterTrade: CounterTrade(
           direction: 'WAIT',
@@ -616,7 +618,7 @@ class ScalpingEngine {
           description: 'انتظر إغلاق شمعة سريعة مع انفجار حجم فوق المتوسط 20.',
         ),
         aiRecommendation:
-            'الانتظار في السكالبينج يحمي حسابك من استنزاف السبريد والانزلاقات.',
+            'مستويات المراقبة عند الكسر: دخول حول ${eval.entryFrom.toStringAsFixed(price < 10 ? 5 : 2)}، وقف خسارة ${eval.stopLoss.toStringAsFixed(price < 10 ? 5 : 2)}، أهداف TP1/TP2/TP3 محسوبة بنسبة عائد 1:1.35 ثم 1:2.15 ثم 1:3.0.',
       );
     }
 
@@ -626,6 +628,9 @@ class ScalpingEngine {
         : 'سكالب زخم سريع ($timeframe)';
 
     final detailsSummary = eval.hits.map((h) => '• ${h.name}: ${h.description}').join('\n');
+    final slPct = price > 0 ? ((price - eval.stopLoss).abs() / price) * 100.0 : 0.0;
+    final tp1Pct = price > 0 ? ((eval.tp1 - price).abs() / price) * 100.0 : 0.0;
+    final tp2Pct = price > 0 ? ((eval.tp2 - price).abs() / price) * 100.0 : 0.0;
 
     return AiAnalysisResult(
       symbol: symbol,
@@ -648,7 +653,7 @@ class ScalpingEngine {
         setupDescription: setupTitle,
         favourability: eval.confidence,
         reasoning:
-            'التصويت المرجح للسكالب: ${(eval.netScore * 100).toStringAsFixed(0)}% | المدة المتوقعة: ${scalpDetails.estimatedDuration}\n$detailsSummary',
+            'التصويت المرجح للسكالب: ${(eval.netScore * 100).toStringAsFixed(0)}% | المدة المتوقعة: ${scalpDetails.estimatedDuration}\n• مخاطرة الوقف SL: -${slPct.toStringAsFixed(2)}% | TP1 (1:1.35): +${tp1Pct.toStringAsFixed(2)}% | TP2 (1:2.15): +${tp2Pct.toStringAsFixed(2)}%\n$detailsSummary',
         generalAnalysis:
             'فلتر السبريد ناجح: الهدف السريع ${eval.expectedRewardPct.toStringAsFixed(2)}% > 2.5x سبريد (${eval.spreadPct.toStringAsFixed(3)}%). StochRSI: K=${eval.stochK.toStringAsFixed(0)}, D=${eval.stochD.toStringAsFixed(0)}.',
       ),
@@ -663,7 +668,7 @@ class ScalpingEngine {
         description: 'خطة عكس سريع فقط إذا تم كسر وقف الخسارة بزخم مضاد قوي.',
       ),
       aiRecommendation:
-          'صفقة سكالبينج سريعة: اغلق 65% من العقد عند TP1 وانقل وقف الخسارة لنقطة الدخول فوراً واترك الباقي لـ TP2.',
+          'خطة التنفيذ والخروج الدقيقة: ادخل عند ${eval.entryFrom.toStringAsFixed(price < 10 ? 5 : 2)}، ضع وقف الخسارة عند ${eval.stopLoss.toStringAsFixed(price < 10 ? 5 : 2)} (-${slPct.toStringAsFixed(2)}%)، أغلق 50% عند TP1 (${eval.tp1.toStringAsFixed(price < 10 ? 5 : 2)}) وانقل الوقف لنقطة الدخول، واترك الباقي لـ TP2 (${eval.tp2.toStringAsFixed(price < 10 ? 5 : 2)}) ثم TP3 (${eval.tp3.toStringAsFixed(price < 10 ? 5 : 2)}).',
     );
   }
 

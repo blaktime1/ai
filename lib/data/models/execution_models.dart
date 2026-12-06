@@ -15,6 +15,11 @@ class BotConfig {
   final String metaApiAccountId;
   final String metaApiBaseUrl;
   final String bridgeWebhookUrl;
+  final bool useDynamicRiskSizing;
+  final double riskPerTradePercent;
+  final bool enableSessionFilter;
+  final String sessionMode; // ALL | LONDON_NY | NY_OVERLAP
+  final bool enableNewsShield;
 
   const BotConfig({
     this.mode = ExecutionMode.paper,
@@ -31,6 +36,11 @@ class BotConfig {
     this.metaApiAccountId = '',
     this.metaApiBaseUrl = 'https://mt-client-api-v1.london.agiliumtrade.ai',
     this.bridgeWebhookUrl = '',
+    this.useDynamicRiskSizing = false,
+    this.riskPerTradePercent = 1.0,
+    this.enableSessionFilter = false,
+    this.sessionMode = 'LONDON_NY',
+    this.enableNewsShield = true,
   });
 
   BotConfig copyWith({
@@ -48,6 +58,11 @@ class BotConfig {
     String? metaApiAccountId,
     String? metaApiBaseUrl,
     String? bridgeWebhookUrl,
+    bool? useDynamicRiskSizing,
+    double? riskPerTradePercent,
+    bool? enableSessionFilter,
+    String? sessionMode,
+    bool? enableNewsShield,
   }) {
     return BotConfig(
       mode: mode ?? this.mode,
@@ -66,6 +81,11 @@ class BotConfig {
       metaApiAccountId: metaApiAccountId ?? this.metaApiAccountId,
       metaApiBaseUrl: metaApiBaseUrl ?? this.metaApiBaseUrl,
       bridgeWebhookUrl: bridgeWebhookUrl ?? this.bridgeWebhookUrl,
+      useDynamicRiskSizing: useDynamicRiskSizing ?? this.useDynamicRiskSizing,
+      riskPerTradePercent: riskPerTradePercent ?? this.riskPerTradePercent,
+      enableSessionFilter: enableSessionFilter ?? this.enableSessionFilter,
+      sessionMode: sessionMode ?? this.sessionMode,
+      enableNewsShield: enableNewsShield ?? this.enableNewsShield,
     );
   }
 
@@ -84,6 +104,11 @@ class BotConfig {
         'metaApiAccountId': metaApiAccountId,
         'metaApiBaseUrl': metaApiBaseUrl,
         'bridgeWebhookUrl': bridgeWebhookUrl,
+        'useDynamicRiskSizing': useDynamicRiskSizing,
+        'riskPerTradePercent': riskPerTradePercent,
+        'enableSessionFilter': enableSessionFilter,
+        'sessionMode': sessionMode,
+        'enableNewsShield': enableNewsShield,
       };
 
   factory BotConfig.fromJson(Map<String, dynamic> json) {
@@ -109,6 +134,12 @@ class BotConfig {
       metaApiBaseUrl: json['metaApiBaseUrl']?.toString() ??
           'https://mt-client-api-v1.london.agiliumtrade.ai',
       bridgeWebhookUrl: json['bridgeWebhookUrl']?.toString() ?? '',
+      useDynamicRiskSizing: json['useDynamicRiskSizing'] == true,
+      riskPerTradePercent:
+          (json['riskPerTradePercent'] as num?)?.toDouble() ?? 1.0,
+      enableSessionFilter: json['enableSessionFilter'] == true,
+      sessionMode: json['sessionMode']?.toString() ?? 'LONDON_NY',
+      enableNewsShield: json['enableNewsShield'] ?? true,
     );
   }
 }

@@ -7,6 +7,8 @@ import '../../data/models/execution_models.dart';
 import '../../data/services/mt5_execution_service.dart';
 import '../providers/execution_provider.dart';
 import '../providers/settings_provider.dart';
+import 'analytics_screen.dart';
+import 'settings_screen.dart';
 
 class AutoTraderScreen extends StatefulWidget {
   const AutoTraderScreen({super.key});
@@ -33,6 +35,16 @@ class _AutoTraderScreenState extends State<AutoTraderScreen> {
   ];
 
   static const List<String> _timeframes = ['1m', '3m', '5m', '15m'];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<ExecutionProvider>().refreshEnvironmentGuards();
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -101,8 +113,27 @@ class _AutoTraderScreenState extends State<AutoTraderScreen> {
         title: const Text('مركز التداول التلقائي وربط MT5'),
         actions: [
           IconButton(
-            tooltip: 'تحديث الرصيد',
-            onPressed: () => exec.refreshAccountSnapshot(),
+            tooltip: 'لوحة التحليلات والأداء',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AnalyticsScreen()),
+            ),
+            icon: const Icon(Icons.insights_rounded, color: AppTheme.gold),
+          ),
+          IconButton(
+            tooltip: 'إعدادات تليجرام والمفاتيح',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            ),
+            icon: const Icon(Icons.send_rounded, color: Colors.white70, size: 20),
+          ),
+          IconButton(
+            tooltip: 'تحديث الرصيد والأخبار',
+            onPressed: () async {
+              await exec.refreshAccountSnapshot();
+              await exec.refreshEnvironmentGuards();
+            },
             icon: const Icon(Icons.refresh_rounded, color: AppTheme.gold),
           ),
         ],
@@ -112,6 +143,10 @@ class _AutoTraderScreenState extends State<AutoTraderScreen> {
         children: [
           // 1. Local Execution Responsibility Disclaimer Banner
           _buildDisclaimerCard(exec, cfg),
+          const SizedBox(height: 12),
+
+          // 1b. Live Session & Economic News Shield Banner
+          _buildSessionNewsShieldCard(exec, cfg),
           const SizedBox(height: 14),
 
           // 2. Execution Mode Selector
@@ -212,6 +247,66 @@ class _AutoTraderScreenState extends State<AutoTraderScreen> {
                 await exec.toggleAutoBot(false);
               }
             },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSessionNewsShieldCard(ExecutionProvider exec, BotConfig cfg) {
+    final sess = exec.currentSessionStatus;
+    final news = exec.newsShieldStatus;
+    final bool blocked = !sess.isAllowed || news.isBlocked;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: blocked ? const Color(0xFF1F0F0F) : const Color(0xFF111310),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: blocked
+              ? AppTheme.sellRed.withValues(alpha: 0.6)
+              : AppTheme.gold.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                blocked ? Icons.shield_rounded : Icons.public_rounded,
+                color: blocked ? AppTheme.sellRed : AppTheme.gold,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '🕒 ${sess.sessionName} (${sess.utcHour.toString().padLeft(2, '0')}:00 UTC)',
+                  style: TextStyle(
+                    color: sess.isAllowed ? AppTheme.buyGreen : AppTheme.sellRed,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              InkWell(
+                onTap: () => exec.refreshEnvironmentGuards(),
+                child: const Text(
+                  'فحص الأخبار ↻',
+                  style: TextStyle(color: AppTheme.gold, fontSize: 11, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            news.statusMessage,
+            style: TextStyle(
+              color: news.isBlocked ? AppTheme.sellRed : const Color(0xFFCCCCCC),
+              fontSize: 11.5,
+              fontWeight: news.isBlocked ? FontWeight.w800 : FontWeight.w500,
+            ),
           ),
         ],
       ),
@@ -497,9 +592,15 @@ class _AutoTraderScreenState extends State<AutoTraderScreen> {
               Expanded(
                 child: TextField(
                   controller: _lotController,
+                  enabled: !cfg.useDynamicRiskSizing,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  style: const TextStyle(color: Colors.white, fontFamily: 'monospace'),
-                  decoration: _inputDecoration('حجم اللوت (Lot)'),
+                  style: TextStyle(
+                    color: cfg.useDynamicRiskSizing ? AppTheme.textMuted : Colors.white,
+                    fontFamily: 'monospace',
+                  ),
+                  decoration: _inputDecoration(
+                    cfg.useDynamicRiskSizing ? 'اللوت (تلقائي حسب المخاطرة %)' : 'حجم اللوت (Lot)',
+                  ),
                   onSubmitted: (_) => _saveConnectionFields(exec),
                 ),
               ),
@@ -539,6 +640,76 @@ class _AutoTraderScreenState extends State<AutoTraderScreen> {
             activeColor: AppTheme.gold,
             inactiveColor: Colors.white12,
             onChanged: (val) => exec.updateConfig(cfg.copyWith(maxDailyLossPercent: val)),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            activeThumbColor: AppTheme.gold,
+            title: const Text('حجم اللوت الذكي تلقائياً حسب % المخاطرة (Auto-Lot)', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+            subtitle: const Text('يحسب حجم العقد تلقائياً بناءً على مسافة وقف الخسارة ورصيدك', style: TextStyle(color: AppTheme.textSecondary, fontSize: 10.5)),
+            value: cfg.useDynamicRiskSizing,
+            onChanged: (val) => exec.updateConfig(cfg.copyWith(useDynamicRiskSizing: val)),
+          ),
+          if (cfg.useDynamicRiskSizing) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('نسبة المخاطرة لكل صفقة:', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+                Text(
+                  '${cfg.riskPerTradePercent.toStringAsFixed(1)}% (تلقائي)',
+                  style: const TextStyle(color: AppTheme.gold, fontWeight: FontWeight.w900, fontFamily: 'monospace'),
+                ),
+              ],
+            ),
+            Slider(
+              value: cfg.riskPerTradePercent.clamp(0.2, 5.0),
+              min: 0.2,
+              max: 5.0,
+              divisions: 24,
+              activeColor: AppTheme.gold,
+              inactiveColor: Colors.white12,
+              onChanged: (val) => exec.updateConfig(
+                cfg.copyWith(riskPerTradePercent: double.parse(val.toStringAsFixed(1))),
+              ),
+            ),
+          ],
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            activeThumbColor: AppTheme.gold,
+            title: const Text('فلتر جلسات السيولة القوية (Killzones)', style: TextStyle(color: Colors.white, fontSize: 12)),
+            value: cfg.enableSessionFilter,
+            onChanged: (val) => exec.updateConfig(cfg.copyWith(enableSessionFilter: val)),
+          ),
+          if (cfg.enableSessionFilter) ...[
+            DropdownButtonFormField<String>(
+              initialValue: ['ALL', 'LONDON_NY', 'NY_OVERLAP'].contains(cfg.sessionMode)
+                  ? cfg.sessionMode
+                  : 'LONDON_NY',
+              dropdownColor: AppTheme.surfaceLight,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
+              decoration: _inputDecoration('نطاق ساعات التداول'),
+              items: const [
+                DropdownMenuItem(value: 'LONDON_NY', child: Text('لندن + نيويورك (07:00 - 21:00 UTC) 🔥')),
+                DropdownMenuItem(value: 'NY_OVERLAP', child: Text('ذروة تداخل لندن/نيويورك فقط (12:00 - 17:00 UTC) ⚡')),
+                DropdownMenuItem(value: 'ALL', child: Text('كل الساعات (24/7)')),
+              ],
+              onChanged: (val) {
+                if (val != null) exec.updateConfig(cfg.copyWith(sessionMode: val));
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            activeThumbColor: AppTheme.gold,
+            title: const Text('درع الأخبار الاقتصادية القوية (±30 دقيقة)', style: TextStyle(color: Colors.white, fontSize: 12)),
+            value: cfg.enableNewsShield,
+            onChanged: (val) async {
+              await exec.updateConfig(cfg.copyWith(enableNewsShield: val));
+              await exec.refreshEnvironmentGuards();
+            },
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

@@ -1,17 +1,24 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../data/services/telegram_service.dart';
 
 class SettingsProvider extends ChangeNotifier {
   String _openAiApiKey = '';
   bool _notificationsEnabled = true;
   String _defaultRiskLevel = 'Medium';
   final Set<String> _favoriteSymbols = {'BTCUSDT', 'ETHUSDT', 'GC=F'};
+  String _telegramBotToken = '';
+  String _telegramChatId = '';
+  bool _telegramEnabled = false;
 
   String get openAiApiKey => _openAiApiKey;
   bool get hasApiKey => _openAiApiKey.trim().isNotEmpty;
   bool get notificationsEnabled => _notificationsEnabled;
   String get defaultRiskLevel => _defaultRiskLevel;
   Set<String> get favoriteSymbols => _favoriteSymbols;
+  String get telegramBotToken => _telegramBotToken;
+  String get telegramChatId => _telegramChatId;
+  bool get telegramEnabled => _telegramEnabled;
 
   SettingsProvider() {
     _loadPreferences();
@@ -22,6 +29,9 @@ class SettingsProvider extends ChangeNotifier {
     _openAiApiKey = prefs.getString('openai_api_key') ?? '';
     _notificationsEnabled = prefs.getBool('notifications_enabled') ?? true;
     _defaultRiskLevel = prefs.getString('default_risk_level') ?? 'Medium';
+    _telegramBotToken = prefs.getString(TelegramService.tokenPrefKey) ?? '';
+    _telegramChatId = prefs.getString(TelegramService.chatIdPrefKey) ?? '';
+    _telegramEnabled = prefs.getBool(TelegramService.enabledPrefKey) ?? false;
     final favList = prefs.getStringList('favorite_symbols');
     if (favList != null) {
       _favoriteSymbols.clear();
@@ -34,6 +44,21 @@ class SettingsProvider extends ChangeNotifier {
     _openAiApiKey = key.trim();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('openai_api_key', _openAiApiKey);
+    notifyListeners();
+  }
+
+  Future<void> setTelegramConfig({
+    required String botToken,
+    required String chatId,
+    required bool enabled,
+  }) async {
+    _telegramBotToken = botToken.trim();
+    _telegramChatId = chatId.trim();
+    _telegramEnabled = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(TelegramService.tokenPrefKey, _telegramBotToken);
+    await prefs.setString(TelegramService.chatIdPrefKey, _telegramChatId);
+    await prefs.setBool(TelegramService.enabledPrefKey, _telegramEnabled);
     notifyListeners();
   }
 

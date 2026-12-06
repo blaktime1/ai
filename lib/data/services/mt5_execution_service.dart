@@ -38,6 +38,36 @@ class Mt5ExecutionService {
     return diff * contract * effectiveLot;
   }
 
+  /// Calculate dynamic position Lot Size based on account equity & Risk %
+  static double calculateDynamicLotSize({
+    required double equity,
+    required double riskPercent,
+    required String symbol,
+    required double entryPrice,
+    required double stopLoss,
+    double fallbackLot = 0.01,
+  }) {
+    if (equity <= 0 || riskPercent <= 0 || entryPrice <= 0 || stopLoss <= 0) {
+      return fallbackLot;
+    }
+    final slDist = (entryPrice - stopLoss).abs();
+    if (slDist <= 0) return fallbackLot;
+
+    final contract = contractSizeForSymbol(symbol);
+    final riskUsd = equity * (riskPercent / 100.0);
+
+    final s = symbol.toUpperCase();
+    double lossPer1Lot = slDist * contract;
+    if (s.contains('USDJPY') && entryPrice > 0) {
+      lossPer1Lot = lossPer1Lot / entryPrice;
+    }
+    if (lossPer1Lot <= 0) return fallbackLot;
+
+    final rawLot = riskUsd / lossPer1Lot;
+    final stepped = (rawLot * 100.0).floorToDouble() / 100.0;
+    return stepped.clamp(0.01, 50.0).toDouble();
+  }
+
   /// Format symbol for MetaTrader 5 brokers
   static String toMt5Symbol(String symbol) {
     final clean = symbol.toUpperCase().replaceAll('/', '').trim();

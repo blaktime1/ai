@@ -7,6 +7,8 @@ import '../../data/models/execution_models.dart';
 import '../../data/services/ai_trading_service.dart';
 import '../../data/services/market_data_service.dart';
 import '../../data/services/mt5_execution_service.dart';
+import '../../data/services/news_session_service.dart';
+import '../../data/services/telegram_service.dart';
 
 class ExecutionProvider extends ChangeNotifier {
   static const String _configKey = 'mt5_bot_config_v1';
@@ -18,11 +20,18 @@ class ExecutionProvider extends ChangeNotifier {
   final Mt5ExecutionService _mt5Service = Mt5ExecutionService();
   final MarketDataService _marketService = MarketDataService();
   final AiTradingService _aiService = AiTradingService();
+  final NewsSessionService _newsService = NewsSessionService();
+  final TelegramService _telegramService = TelegramService();
 
   BotConfig _config = const BotConfig();
   double _paperBalance = 10000.0;
   double _dailyPnl = 0.0;
   AccountSnapshot _accountSnapshot = const AccountSnapshot();
+  NewsShieldStatus _newsShieldStatus = const NewsShieldStatus(
+    isBlocked: false,
+    sourceAvailable: true,
+    statusMessage: 'درع الأخبار جاهز للفحص',
+  );
   List<ManagedPosition> _positions = [];
   List<ExecutionLogEntry> _logs = [];
   bool _isBusy = false;
@@ -32,6 +41,13 @@ class ExecutionProvider extends ChangeNotifier {
   double get paperBalance => _paperBalance;
   double get dailyPnl => _dailyPnl;
   AccountSnapshot get accountSnapshot => _accountSnapshot;
+  NewsShieldStatus get newsShieldStatus => _newsShieldStatus;
+  SessionStatus get currentSessionStatus => NewsSessionService.evaluateSession(
+        DateTime.now().toUtc(),
+        symbol: _config.symbol,
+        sessionMode: _config.sessionMode,
+        enabled: _config.enableSessionFilter,
+      );
   List<ManagedPosition> get activePositions =>
       _positions.where((p) => p.isOpen || p.isPending).toList();
   List<ManagedPosition> get closedPositions =>
@@ -171,6 +187,17 @@ class ExecutionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> refreshEnvironmentGuards() async {
+    _newsShieldStatus = await _newsService.checkEconomicNewsShield(
+      enabled: _config.enableNewsShield,
+    );
+    notifyListeners();
+  }
+
+  void _dispatchTelegram(String htmlMessage) {
+    unawaited(_telegramService.notifyIfEnabled(htmlMessage));
+  }
+
   Future<void> toggleAutoBot(bool enable) async {
     if (enable && !_config.acceptedLocalResponsibility) {
       _addLog('ALERT', 'يجب الموافقة على إقرار التشغيل المحلي قبل تفعيل التداول التلقائي.');
@@ -256,14 +283,26 @@ class ExecutionProvider extends ChangeNotifier {
           }
         }
 
-        // Open new trade if auto-enabled, signal actionable, under max limit, and no duplicate
+        // Open new trade if auto-enabled, signal actionable, under max limit, no duplicate, & session/news clear
         if (_config.isAutoEnabled && !signal.isWait) {
-          final currentOpen = activePositions.length;
-          final alreadyHasSame = activePositions.any(
-            (p) => p.symbol == _config.symbol && p.direction == signal.direction,
+          final sess = currentSessionStatus;
+          _newsShieldStatus = await _newsService.checkEconomicNewsShield(
+            enabled: _config.enableNewsShield,
           );
-          if (currentOpen < _config.maxOpenPositions && !alreadyHasSame) {
-            await executeSignal(analysis);
+
+          if (!sess.isAllowed) {
+            _addLog('INFO', '🕒 تم تأجيل فتح صفقة على ${_config.symbol}: ${sess.description}');
+          } else if (_newsShieldStatus.isBlocked) {
+            _addLog('ALERT', _newsShieldStatus.statusMessage);
+            _dispatchTelegram('🛡️ <b>درع الأخبار (${_config.symbol})</b>\n${_newsShieldStatus.statusMessage}');
+          } else {
+            final currentOpen = activePositions.length;
+            final alreadyHasSame = activePositions.any(
+              (p) => p.symbol == _config.symbol && p.direction == signal.direction,
+            );
+            if (currentOpen < _config.maxOpenPositions && !alreadyHasSame) {
+              await executeSignal(analysis);
+            }
           }
         }
       }
@@ -329,6 +368,9 @@ class ExecutionProvider extends ChangeNotifier {
           closeReason: pos.movedToBreakeven ? 'إغلاق على نقطة الدخول (Breakeven)' : 'ضرب وقف الخسارة (SL)',
         );
         _addLog('MANAGE', '🛑 أُغلقت ${pos.direction} ${pos.symbol} عند الوقف (${livePrice.toStringAsFixed(2)}) | الصافي: ${finalPnl.toStringAsFixed(2)}\$');
+        _dispatchTelegram(
+          '🛑 <b>إغلاق صفقة (${pos.symbol})</b>\nالسبب: ${pos.movedToBreakeven ? "نقطة الدخول Breakeven" : "ضرب وقف الخسارة SL"}\nالصافي: <b>${finalPnl.toStringAsFixed(2)}\$</b>',
+        );
         continue;
       }
 
@@ -347,6 +389,9 @@ class ExecutionProvider extends ChangeNotifier {
           closeReason: 'تحقق الهدف الثاني الكامل (TP2) 🎯',
         );
         _addLog('TRADE', '🎯 هدف كامل TP2! إغلاق ${pos.direction} ${pos.symbol} بربح إجمالي +${finalPnl.toStringAsFixed(2)}\$');
+        _dispatchTelegram(
+          '🎯 <b>هدف كامل TP2 (${pos.symbol})</b>\nالاتجاه: ${pos.direction}\nالربح الإجمالي: <b>+${finalPnl.toStringAsFixed(2)}\$</b>',
+        );
         continue;
       }
 
@@ -381,6 +426,9 @@ class ExecutionProvider extends ChangeNotifier {
           unrealizedPnl: floating * 0.5,
         );
         _addLog('MANAGE', '💰 تحقق TP1 لـ ${pos.symbol}: جني 50% (+${halfProfit.toStringAsFixed(2)}\$) ونقل الوقف لنقطة الدخول.');
+        _dispatchTelegram(
+          '💰 <b>تحقق TP1 (${pos.symbol})</b>\nتم إغلاق 50% بربح <b>+${halfProfit.toStringAsFixed(2)}\$</b> ونقل وقف الخسارة إلى نقطة الدخول (${newSl.toStringAsFixed(2)}).',
+        );
         continue;
       }
 
@@ -404,6 +452,16 @@ class ExecutionProvider extends ChangeNotifier {
     final livePrice = analysis.currentPrice > 0 ? analysis.currentPrice : p.entryFrom;
     final isLimit = p.orderType.toUpperCase().contains('LIMIT');
     final entryPrice = isLimit ? p.entryFrom : livePrice;
+    final double effectiveLot = _config.useDynamicRiskSizing
+        ? Mt5ExecutionService.calculateDynamicLotSize(
+            equity: currentEquity > 0 ? currentEquity : _paperBalance,
+            riskPercent: _config.riskPerTradePercent,
+            symbol: analysis.symbol,
+            entryPrice: entryPrice,
+            stopLoss: p.stopLoss,
+            fallbackLot: _config.lotSize,
+          )
+        : _config.lotSize;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     String? extTicket;
 
@@ -413,7 +471,7 @@ class ExecutionProvider extends ChangeNotifier {
         symbol: analysis.symbol,
         direction: p.direction,
         orderType: isLimit ? 'LIMIT' : 'MARKET',
-        volume: _config.lotSize,
+        volume: effectiveLot,
         entryPrice: entryPrice,
         stopLoss: p.stopLoss,
         takeProfit: p.takeProfits.length > 1 ? p.takeProfits[1] : p.takeProfits[0],
@@ -427,13 +485,13 @@ class ExecutionProvider extends ChangeNotifier {
       extTicket = res['ticket']?.toString();
     } else if (_config.mode == ExecutionMode.mq5Bridge) {
       final pipePayload =
-          '${p.direction}|${Mt5ExecutionService.toMt5Symbol(analysis.symbol)}|${_config.lotSize}|${p.stopLoss.toStringAsFixed(3)}|${p.takeProfits[0].toStringAsFixed(3)}';
+          '${p.direction}|${Mt5ExecutionService.toMt5Symbol(analysis.symbol)}|$effectiveLot|${p.stopLoss.toStringAsFixed(3)}|${p.takeProfits[0].toStringAsFixed(3)}';
       final res = await _mt5Service.sendBridgeCommand(
         config: _config,
         command: {
           'action': p.direction,
           'symbol': Mt5ExecutionService.toMt5Symbol(analysis.symbol),
-          'lot': _config.lotSize,
+          'lot': effectiveLot,
           'sl': p.stopLoss,
           'tp1': p.takeProfits[0],
           'tp2': p.takeProfits.length > 1 ? p.takeProfits[1] : p.takeProfits[0],
@@ -453,7 +511,7 @@ class ExecutionProvider extends ChangeNotifier {
       symbol: analysis.symbol,
       direction: p.direction,
       orderType: isLimit ? 'LIMIT' : 'MARKET',
-      lotSize: _config.lotSize,
+      lotSize: effectiveLot,
       entryPrice: entryPrice,
       stopLoss: p.stopLoss,
       takeProfit1: p.takeProfits[0],
@@ -465,9 +523,19 @@ class ExecutionProvider extends ChangeNotifier {
     );
 
     _positions.add(pos);
+    final lotLabel = _config.useDynamicRiskSizing
+        ? 'Lot $effectiveLot (مخاطرة ${_config.riskPerTradePercent}%)'
+        : 'Lot $effectiveLot';
     _addLog(
       'TRADE',
-      '⚡ تنفيذ ${p.direction} ${analysis.symbol} (Lot ${_config.lotSize}) @ ${entryPrice.toStringAsFixed(2)} | SL: ${p.stopLoss.toStringAsFixed(2)} | TP1: ${p.takeProfits[0].toStringAsFixed(2)}',
+      '⚡ تنفيذ ${p.direction} ${analysis.symbol} ($lotLabel) @ ${entryPrice.toStringAsFixed(2)} | SL: ${p.stopLoss.toStringAsFixed(2)} | TP1: ${p.takeProfits[0].toStringAsFixed(2)}',
+    );
+    _dispatchTelegram(
+      '⚡ <b>تم تنفيذ صفقة جديدة (${_config.mode.name.toUpperCase()})</b>\n'
+      'الزوج: <b>${analysis.symbol}</b> | الاتجاه: <b>${p.direction}</b>\n'
+      'الحجم: <code>$lotLabel</code>\n'
+      'الدخول: <code>${entryPrice.toStringAsFixed(2)}</code>\n'
+      'SL: <code>${p.stopLoss.toStringAsFixed(2)}</code> | TP1: <code>${p.takeProfits[0].toStringAsFixed(2)}</code>',
     );
     await _saveState();
     notifyListeners();
@@ -532,6 +600,7 @@ class ExecutionProvider extends ChangeNotifier {
     }
 
     _addLog('ALERT', '🚨 تم تفعيل زر الإيقاف الطارئ وإغلاق وإلغاء جميع المراكز.');
+    _dispatchTelegram('🚨 <b>تفعيل زر الطوارئ Kill Switch</b>\nتم إيقاف البوت وإغلاق جميع المراكز المفتوحة والأوامر المعلقة.');
     await _saveState();
     notifyListeners();
   }

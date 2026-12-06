@@ -3,11 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trading_chart_ai/data/models/candle_data.dart';
 import 'package:trading_chart_ai/data/models/ai_analysis_result.dart';
+import 'package:trading_chart_ai/data/models/execution_models.dart';
 import 'package:trading_chart_ai/data/models/learning_models.dart';
 import 'package:trading_chart_ai/data/services/technical_analysis_engine.dart';
 import 'package:trading_chart_ai/data/services/adaptive_learning_service.dart';
 import 'package:trading_chart_ai/data/services/ai_trading_service.dart';
 import 'package:trading_chart_ai/data/services/mt5_execution_service.dart';
+import 'package:trading_chart_ai/data/services/news_session_service.dart';
 import 'package:trading_chart_ai/data/services/scalping_engine.dart';
 import 'package:trading_chart_ai/presentation/providers/execution_provider.dart';
 
@@ -434,6 +436,102 @@ void main() {
       expect(exec.closedPositions.length, equals(1));
       expect(exec.config.isAutoEnabled, isFalse);
       exec.dispose();
+    });
+
+    test('Calculates Dynamic Risk % Lot Size accurately and executes Auto-Lot in ExecutionProvider', () async {
+      // Gold: $10,000 equity, 1% risk ($100), $10 SL distance * 100 oz = $1000/lot => 0.10 lot
+      final goldLot = Mt5ExecutionService.calculateDynamicLotSize(
+        equity: 10000.0,
+        riskPercent: 1.0,
+        symbol: 'XAUUSD',
+        entryPrice: 2650.0,
+        stopLoss: 2640.0,
+      );
+      expect(goldLot, equals(0.10));
+
+      final exec = ExecutionProvider();
+      await exec.updateConfig(
+        const BotConfig(useDynamicRiskSizing: true, riskPerTradePercent: 1.0),
+      );
+
+      final buySignal = AiAnalysisResult(
+        symbol: 'XAUUSD',
+        currentPrice: 2650.0,
+        primarySignal: PrimarySignal(
+          direction: 'BUY',
+          orderType: 'MARKET_BUY',
+          entryFrom: 2650.0,
+          entryTo: 2651.0,
+          stopLoss: 2640.0,
+          takeProfits: const [2665.0, 2675.0, 2690.0],
+          setupDescription: 'Auto-Lot Test',
+          favourability: 88,
+          reasoning: 'Strong setup',
+          generalAnalysis: 'Trend up',
+        ),
+        counterTrade: CounterTrade(
+          direction: 'WAIT',
+          orderType: 'NONE',
+          entryFrom: 2650.0,
+          entryTo: 2650.0,
+          stopLoss: 2640.0,
+          takeProfit: 2665.0,
+          riskLevel: 'LOW',
+          description: 'None',
+        ),
+        aiRecommendation: 'Execute 1% risk',
+      );
+
+      expect(await exec.executeSignal(buySignal), isTrue);
+      expect(exec.activePositions.first.lotSize, equals(0.10));
+      exec.dispose();
+    });
+
+    test('Session Killzones and Economic News Shield block entries inside high-impact news window', () {
+      // 14:00 UTC is NY Overlap Peak (allowed under NY_OVERLAP)
+      final peak = NewsSessionService.evaluateSession(
+        DateTime.utc(2026, 12, 6, 14, 0),
+        symbol: 'XAUUSD',
+        sessionMode: 'NY_OVERLAP',
+        enabled: true,
+      );
+      expect(peak.isKillzoneActive, isTrue);
+      expect(peak.isAllowed, isTrue);
+
+      // 03:00 UTC is Asia session (blocked under LONDON_NY)
+      final asia = NewsSessionService.evaluateSession(
+        DateTime.utc(2026, 12, 6, 3, 0),
+        symbol: 'XAUUSD',
+        sessionMode: 'LONDON_NY',
+        enabled: true,
+      );
+      expect(asia.isAllowed, isFalse);
+
+      final events = [
+        EconomicNewsEvent(
+          title: 'US Non-Farm Payrolls',
+          country: 'USD',
+          impact: 'High',
+          dateUtc: DateTime.utc(2026, 12, 6, 13, 30),
+        ),
+      ];
+
+      // 15 minutes before High-Impact USD news -> blocked
+      final duringNews = NewsSessionService.evaluateEvents(
+        events: events,
+        nowUtc: DateTime.utc(2026, 12, 6, 13, 15),
+        enabled: true,
+      );
+      expect(duringNews.isBlocked, isTrue);
+
+      // 2 hours before High-Impact USD news -> allowed with warning
+      final safeBefore = NewsSessionService.evaluateEvents(
+        events: events,
+        nowUtc: DateTime.utc(2026, 12, 6, 11, 30),
+        enabled: true,
+      );
+      expect(safeBefore.isBlocked, isFalse);
+      expect(safeBefore.minutesAway, equals(120));
     });
   });
 }

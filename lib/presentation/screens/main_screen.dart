@@ -8,6 +8,7 @@ import 'converter_screen.dart';
 import 'home_market_screen.dart';
 import 'scalp_scanner_screen.dart';
 import 'auto_trader_screen.dart';
+import 'analytics_screen.dart';
 import 'settings_screen.dart';
 
 class MainScreen extends StatefulWidget {
@@ -117,8 +118,16 @@ class MoreToolsScreen extends StatelessWidget {
             context,
             icon: Icons.flash_on_rounded,
             title: 'ماسح السكالبينج الفوري (1m / 3m / 5m) ⚡',
-            subtitle: 'تشغيل 4 استراتيجيات سكالبينج احترافية + فلتر السبريد على الذهب والكريبتو',
+            subtitle: 'تشغيل 4 استراتيجيات سكالبينج احترافية + مستويات SL/TP1-3 الدقيقة',
             destination: const ScalpScannerScreen(),
+          ),
+          const SizedBox(height: 12),
+          _buildOptionTile(
+            context,
+            icon: Icons.insights_rounded,
+            title: 'لوحة تحليلات الأداء والتعلّم الذاتي 📊',
+            subtitle: 'منحنى نمو المحفظة، خريطة الجلسات، وأوزان التعلّم الذاتي المباشرة',
+            destination: const AnalyticsScreen(),
           ),
           const SizedBox(height: 12),
           _buildOptionTile(

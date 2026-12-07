@@ -8,6 +8,7 @@ import 'package:trading_chart_ai/data/models/learning_models.dart';
 import 'package:trading_chart_ai/data/services/technical_analysis_engine.dart';
 import 'package:trading_chart_ai/data/services/adaptive_learning_service.dart';
 import 'package:trading_chart_ai/data/services/ai_trading_service.dart';
+import 'package:trading_chart_ai/data/services/binance_socket_service.dart';
 import 'package:trading_chart_ai/data/services/mt5_execution_service.dart';
 import 'package:trading_chart_ai/data/services/news_session_service.dart';
 import 'package:trading_chart_ai/data/services/scalping_engine.dart';
@@ -741,6 +742,97 @@ void main() {
       final stats = await sniperJournal.getStats();
       expect(stats['wins'], equals(1));
       expect(stats['winRate'], equals(100.0));
+    });
+
+    test('BinanceSocketService parses kline, aggTrade CVD, bookTicker spread, and triggers ExecutionProvider TP1', () async {
+      expect(BinanceSocketService.streamSymbolFor('BTC/USDT'), equals('btcusdt'));
+      expect(BinanceSocketService.streamSymbolFor('XAUUSD'), isNull);
+
+      var snap = const LiveTickSnapshot(symbol: 'BTCUSDT');
+
+      // 1. Combined @kline_5m closed candle
+      snap = BinanceSocketService.applyStreamPayload({
+        'stream': 'btcusdt@kline_5m',
+        'data': {
+          'e': 'kline',
+          'k': {
+            't': 1700000000000,
+            'o': '95000.00',
+            'h': '95200.00',
+            'l': '94950.00',
+            'c': '95150.00',
+            'v': '420.5',
+            'x': true,
+          },
+        },
+      }, snap)!;
+      expect(snap.lastPrice, equals(95150.0));
+      expect(snap.candleJustClosed, isTrue);
+      expect(snap.liveCandle?.volume, equals(420.5));
+
+      // 2. @aggTrade: 3.0 BTC aggressive buy (m: false) & 1.0 BTC sell (m: true) -> CVD imbalance = +0.5
+      snap = BinanceSocketService.applyStreamPayload({
+        'e': 'aggTrade',
+        'p': '95180.0',
+        'q': '3.0',
+        'm': false,
+      }, snap)!;
+      snap = BinanceSocketService.applyStreamPayload({
+        'e': 'aggTrade',
+        'p': '95175.0',
+        'q': '1.0',
+        'm': true,
+      }, snap)!;
+      expect(snap.cvdDelta, closeTo(2.0, 0.001));
+      expect(snap.cvdImbalance, closeTo(0.5, 0.001));
+
+      // 3. @bookTicker -> live spread
+      snap = BinanceSocketService.applyStreamPayload({
+        'u': 12345,
+        's': 'BTCUSDT',
+        'b': '95190.0',
+        'a': '95200.0',
+      }, snap)!;
+      expect(snap.spreadPercent, greaterThan(0.0));
+      expect(snap.toOrderFlowSnapshot().hasCryptoOrderFlow, isTrue);
+      expect(snap.toOrderFlowSnapshot().bidAskImbalance, closeTo(0.5, 0.001));
+
+      // 4. ExecutionProvider.onLiveTick instantly triggers TP1 + Breakeven
+      final exec = ExecutionProvider();
+      final btcBuy = AiAnalysisResult(
+        symbol: 'BTCUSDT',
+        currentPrice: 95000.0,
+        primarySignal: PrimarySignal(
+          direction: 'BUY',
+          orderType: 'MARKET_BUY',
+          entryFrom: 95000.0,
+          entryTo: 95050.0,
+          stopLoss: 94700.0,
+          takeProfits: const [95200.0, 95500.0, 95800.0],
+          setupDescription: 'WS Live Test',
+          favourability: 90,
+          reasoning: 'CVD surge',
+          generalAnalysis: 'Up',
+        ),
+        counterTrade: CounterTrade(
+          direction: 'WAIT',
+          orderType: 'NONE',
+          entryFrom: 0,
+          entryTo: 0,
+          stopLoss: 0,
+          takeProfit: 0,
+          riskLevel: 'LOW',
+          description: 'None',
+        ),
+        aiRecommendation: 'Hold',
+      );
+      expect(await exec.executeSignal(btcBuy), isTrue);
+
+      await exec.onLiveTick(snap.copyWith(lastPrice: 95220.0));
+      expect(exec.activePositions.first.partialClosed, isTrue);
+      expect(exec.activePositions.first.movedToBreakeven, isTrue);
+      expect(exec.activePositions.first.stopLoss, equals(95000.0));
+      exec.dispose();
     });
   });
 }

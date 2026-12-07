@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/ai_analysis_result.dart';
 import '../../data/models/learning_models.dart';
+import '../../data/services/binance_socket_service.dart';
 import '../../data/services/market_data_service.dart';
 import '../../data/services/scalping_engine.dart';
 import '../../data/services/sniper_journal_service.dart';
@@ -30,6 +32,10 @@ class _SniperLabPanelState extends State<SniperLabPanel> {
   final ScalpingEngine _scalpingEngine = ScalpingEngine();
   final SniperJournalService _journalService = SniperJournalService();
   final TelegramService _telegramService = TelegramService();
+  final BinanceSocketService _socketService = BinanceSocketService();
+  StreamSubscription<LiveTickSnapshot>? _socketSub;
+  LiveTickSnapshot? _liveTick;
+  int _lastTickUiMs = 0;
 
   static const List<String> _pairs = [
     'XAUUSD',
@@ -60,6 +66,37 @@ class _SniperLabPanelState extends State<SniperLabPanel> {
     super.initState();
     _symbol = _pairs.contains(widget.initialSymbol) ? widget.initialSymbol : 'XAUUSD';
     _loadJournal();
+    _syncLiveSocket();
+  }
+
+  @override
+  void dispose() {
+    _socketSub?.cancel();
+    _socketService.dispose();
+    super.dispose();
+  }
+
+  Future<void> _syncLiveSocket() async {
+    await _socketSub?.cancel();
+    _socketSub = null;
+    if (!BinanceSocketService.supportsLiveSocket(_symbol)) {
+      await _socketService.disconnect();
+      if (mounted) setState(() => _liveTick = null);
+      return;
+    }
+
+    _socketSub = _socketService.stream.listen((tick) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (!mounted) return;
+      if (nowMs - _lastTickUiMs >= 650 || _liveTick == null) {
+        _lastTickUiMs = nowMs;
+        setState(() => _liveTick = tick);
+      } else {
+        _liveTick = tick;
+      }
+    });
+
+    await _socketService.connect(_symbol, interval: _timeframe);
   }
 
   Future<void> _loadJournal() async {
@@ -92,13 +129,30 @@ class _SniperLabPanelState extends State<SniperLabPanel> {
       if (bundle.primaryCandles.isNotEmpty) {
         await _journalService.autoEvaluateOpenRecords(_symbol, bundle.primaryCandles);
       }
+      final effectiveCandles = List.of(bundle.primaryCandles);
+      final liveCandle = _liveTick?.liveCandle;
+      if (_liveTick != null &&
+          _liveTick!.symbol == _symbol.toUpperCase() &&
+          liveCandle != null &&
+          effectiveCandles.isNotEmpty) {
+        if (effectiveCandles.last.openTime == liveCandle.openTime) {
+          effectiveCandles[effectiveCandles.length - 1] = liveCandle;
+        } else if (liveCandle.openTime > effectiveCandles.last.openTime) {
+          effectiveCandles.add(liveCandle);
+        }
+      }
+      final effectiveFlow = (_liveTick != null &&
+              _liveTick!.symbol == _symbol.toUpperCase())
+          ? _liveTick!.toOrderFlowSnapshot(base: bundle.orderFlow)
+          : bundle.orderFlow;
+
       final res = await _scalpingEngine.analyzeSniper(
         symbol: _symbol,
         timeframe: _timeframe,
-        candles: bundle.primaryCandles,
+        candles: effectiveCandles,
         anchor15mCandles: bundle.htf1hCandles,
         anchor1hCandles: bundle.htf4hCandles,
-        orderFlow: bundle.orderFlow,
+        orderFlow: effectiveFlow,
         dataSourceWarning: bundle.dataSourceWarning,
         strictAPlusOnly: _strictAPlusOnly,
       );
@@ -259,6 +313,7 @@ class _SniperLabPanelState extends State<SniperLabPanel> {
                         onSelected: (_) {
                           setState(() => _symbol = sym);
                           widget.onSymbolChanged?.call(sym);
+                          _syncLiveSocket();
                         },
                       ),
                     );
@@ -272,7 +327,10 @@ class _SniperLabPanelState extends State<SniperLabPanel> {
                     Padding(
                       padding: const EdgeInsets.only(left: 6),
                       child: InkWell(
-                        onTap: () => setState(() => _timeframe = tf),
+                        onTap: () {
+                          setState(() => _timeframe = tf);
+                          _syncLiveSocket();
+                        },
                         borderRadius: BorderRadius.circular(9),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -296,6 +354,8 @@ class _SniperLabPanelState extends State<SniperLabPanel> {
                     ),
                 ],
               ),
+              const SizedBox(height: 8),
+              _buildLiveWsStrip(),
               const SizedBox(height: 6),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -383,6 +443,66 @@ class _SniperLabPanelState extends State<SniperLabPanel> {
         // 3. Dedicated Independent Sniper Journal
         _buildSniperJournalSection(),
       ],
+    );
+  }
+
+  Widget _buildLiveWsStrip() {
+    final tick = _liveTick;
+    final supportsWs = BinanceSocketService.supportsLiveSocket(_symbol);
+    if (!supportsWs) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1A1914),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: const Text(
+          '📡 تغذية REST/Yahoo لأصل تقليدي (بث WebSocket المباشر مخصص لأزواج Binance)',
+          style: TextStyle(color: AppTheme.textSecondary, fontSize: 10.5),
+        ),
+      );
+    }
+
+    final connected = tick != null && tick.isConnected && tick.lastPrice > 0;
+    final cvdPct = (tick?.cvdImbalance ?? 0.0) * 100.0;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: connected ? const Color(0xFF0E1B12) : const Color(0xFF1A1A1A),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(
+          color: connected ? AppTheme.buyGreen.withValues(alpha: 0.45) : Colors.white12,
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            connected
+                ? '🟢 بث Binance WS: ${_fmt(tick.lastPrice, _symbol)}'
+                : '🟡 جاري الاتصال ببث Binance WS ($_symbol)...',
+            style: TextStyle(
+              color: connected ? AppTheme.buyGreen : AppTheme.gold,
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              fontFamily: 'monospace',
+            ),
+          ),
+          if (connected)
+            Text(
+              'CVD: ${cvdPct >= 0 ? "+" : ""}${cvdPct.toStringAsFixed(0)}% | سبريد: ${tick.spreadPercent.toStringAsFixed(3)}%',
+              style: TextStyle(
+                color: cvdPct >= 0 ? AppTheme.buyGreen : AppTheme.sellRed,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                fontFamily: 'monospace',
+              ),
+            ),
+        ],
+      ),
     );
   }
 

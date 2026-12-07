@@ -430,6 +430,41 @@ class _AutoTraderScreenState extends State<AutoTraderScreen> {
               ),
             ],
           ),
+          if (exec.liveTick != null && exec.liveTick!.lastPrice > 0) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0E1B12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.buyGreen.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '🟢 بث Binance WS حي (${exec.liveTick!.symbol}): ${_formatPrice(exec.liveTick!.lastPrice)}',
+                    style: const TextStyle(
+                      color: AppTheme.buyGreen,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                  Text(
+                    'CVD ${(exec.liveTick!.cvdImbalance * 100).toStringAsFixed(0)}%',
+                    style: TextStyle(
+                      color: exec.liveTick!.cvdImbalance >= 0 ? AppTheme.buyGreen : AppTheme.sellRed,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           Row(
             children: [

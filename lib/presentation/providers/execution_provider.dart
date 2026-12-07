@@ -6,6 +6,7 @@ import '../../data/models/ai_analysis_result.dart';
 import '../../data/models/execution_models.dart';
 import '../../data/services/adaptive_learning_service.dart';
 import '../../data/services/ai_trading_service.dart';
+import '../../data/services/binance_socket_service.dart';
 import '../../data/services/market_data_service.dart';
 import '../../data/services/mt5_execution_service.dart';
 import '../../data/services/news_session_service.dart';
@@ -24,6 +25,7 @@ class ExecutionProvider extends ChangeNotifier {
   final AiTradingService _aiService = AiTradingService();
   final NewsSessionService _newsService = NewsSessionService();
   final TelegramService _telegramService = TelegramService();
+  final BinanceSocketService _socketService = BinanceSocketService();
 
   BotConfig _config = const BotConfig();
   double _paperBalance = 10000.0;
@@ -34,19 +36,25 @@ class ExecutionProvider extends ChangeNotifier {
     sourceAvailable: true,
     statusMessage: 'درع الأخبار جاهز للفحص',
   );
+  LiveTickSnapshot? _liveTick;
   List<ManagedPosition> _positions = [];
   List<ExecutionLogEntry> _logs = [];
   bool _isBusy = false;
+  bool _isEvaluatingTick = false;
   bool _isPollingTelegram = false;
   int _lastTelegramUpdateId = 0;
+  int _lastTickUiMs = 0;
   Timer? _loopTimer;
   Timer? _telegramPollTimer;
+  StreamSubscription<LiveTickSnapshot>? _socketSub;
 
   BotConfig get config => _config;
   double get paperBalance => _paperBalance;
   double get dailyPnl => _dailyPnl;
   AccountSnapshot get accountSnapshot => _accountSnapshot;
   NewsShieldStatus get newsShieldStatus => _newsShieldStatus;
+  LiveTickSnapshot? get liveTick => _liveTick;
+  bool get isSocketStreaming => _liveTick?.isConnected ?? false;
   SessionStatus get currentSessionStatus => NewsSessionService.evaluateSession(
         DateTime.now().toUtc(),
         symbol: _config.symbol,
@@ -158,6 +166,8 @@ class ExecutionProvider extends ChangeNotifier {
 
   Future<void> updateConfig(BotConfig newConfig) async {
     final wasRunning = _config.isAutoEnabled;
+    final prevSym = _config.symbol;
+    final prevTf = _config.timeframe;
     _config = newConfig;
     await refreshAccountSnapshot();
     await _saveState();
@@ -166,6 +176,10 @@ class ExecutionProvider extends ChangeNotifier {
       _startLoop();
     } else if (wasRunning && !_config.isAutoEnabled) {
       _stopLoop();
+    } else if (wasRunning &&
+        _config.isAutoEnabled &&
+        (prevSym != _config.symbol || prevTf != _config.timeframe)) {
+      await _startSocketStream();
     }
     notifyListeners();
   }
@@ -232,11 +246,64 @@ class ExecutionProvider extends ChangeNotifier {
     _loopTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       runCycleNow();
     });
+    _startSocketStream();
   }
 
   void _stopLoop() {
     _loopTimer?.cancel();
     _loopTimer = null;
+    _stopSocketStream();
+  }
+
+  Future<void> _startSocketStream() async {
+    await _stopSocketStream();
+    if (!BinanceSocketService.supportsLiveSocket(_config.symbol)) return;
+
+    _socketSub = _socketService.stream.listen((tick) async {
+      _liveTick = tick;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final shouldUpdatePos =
+          tick.lastPrice > 0 && !_isEvaluatingTick && (nowMs - _lastTickUiMs >= 800);
+
+      if (shouldUpdatePos && activePositions.isNotEmpty) {
+        _isEvaluatingTick = true;
+        _lastTickUiMs = nowMs;
+        try {
+          await evaluatePositionsAtPrice(tick.symbol, tick.lastPrice);
+          notifyListeners();
+        } finally {
+          _isEvaluatingTick = false;
+        }
+      } else if (nowMs - _lastTickUiMs >= 1500) {
+        _lastTickUiMs = nowMs;
+        notifyListeners();
+      }
+
+      if (tick.candleJustClosed && _config.isAutoEnabled && !_isBusy) {
+        unawaited(runCycleNow());
+      }
+    });
+
+    await _socketService.connect(
+      _config.symbol,
+      interval: _config.timeframe,
+    );
+  }
+
+  Future<void> _stopSocketStream() async {
+    await _socketSub?.cancel();
+    _socketSub = null;
+    await _socketService.disconnect();
+    _liveTick = null;
+  }
+
+  /// Apply an external or simulated live tick directly (also used in tests)
+  Future<void> onLiveTick(LiveTickSnapshot tick) async {
+    _liveTick = tick;
+    if (tick.lastPrice > 0) {
+      await evaluatePositionsAtPrice(tick.symbol, tick.lastPrice);
+    }
+    notifyListeners();
   }
 
   /// Single execution & management cycle
@@ -265,7 +332,23 @@ class ExecutionProvider extends ChangeNotifier {
       );
 
       if (bundle.primaryCandles.isNotEmpty) {
-        final livePrice = bundle.primaryCandles.last.close;
+        final effectiveCandles = List.of(bundle.primaryCandles);
+        final liveCandle = _liveTick?.liveCandle;
+        if (_liveTick != null &&
+            _liveTick!.symbol == _config.symbol.toUpperCase() &&
+            liveCandle != null) {
+          if (effectiveCandles.last.openTime == liveCandle.openTime) {
+            effectiveCandles[effectiveCandles.length - 1] = liveCandle;
+          } else if (liveCandle.openTime > effectiveCandles.last.openTime) {
+            effectiveCandles.add(liveCandle);
+          }
+        }
+        final effectiveFlow = (_liveTick != null &&
+                _liveTick!.symbol == _config.symbol.toUpperCase())
+            ? _liveTick!.toOrderFlowSnapshot(base: bundle.orderFlow)
+            : bundle.orderFlow;
+
+        final livePrice = effectiveCandles.last.close;
         await evaluatePositionsAtPrice(_config.symbol, livePrice);
 
         // 3. Analyze market with Sniper 6-Strategy Mode or Standard Quant/Scalping Engine
@@ -273,21 +356,21 @@ class ExecutionProvider extends ChangeNotifier {
             ? await ScalpingEngine().analyzeSniper(
                 symbol: _config.symbol,
                 timeframe: _config.timeframe,
-                candles: bundle.primaryCandles,
+                candles: effectiveCandles,
                 anchor15mCandles: bundle.htf1hCandles,
                 anchor1hCandles: bundle.htf4hCandles,
-                orderFlow: bundle.orderFlow,
+                orderFlow: effectiveFlow,
                 dataSourceWarning: bundle.dataSourceWarning,
                 strictAPlusOnly: true,
               )
             : await _aiService.performDeepChartAnalysis(
                 symbol: _config.symbol,
                 timeframe: _config.timeframe,
-                liveCandles: bundle.primaryCandles,
+                liveCandles: effectiveCandles,
                 htf1hCandles: bundle.htf1hCandles,
                 htf4hCandles: bundle.htf4hCandles,
                 htf1dCandles: bundle.htf1dCandles,
-                orderFlow: bundle.orderFlow,
+                orderFlow: effectiveFlow,
                 dataSourceWarning: bundle.dataSourceWarning,
                 apiKey: apiKey,
               );
@@ -929,6 +1012,8 @@ class ExecutionProvider extends ChangeNotifier {
   void dispose() {
     _stopLoop();
     _telegramPollTimer?.cancel();
+    _socketSub?.cancel();
+    _socketService.dispose();
     super.dispose();
   }
 }

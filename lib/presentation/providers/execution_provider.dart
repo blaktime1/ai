@@ -9,6 +9,7 @@ import '../../data/services/ai_trading_service.dart';
 import '../../data/services/market_data_service.dart';
 import '../../data/services/mt5_execution_service.dart';
 import '../../data/services/news_session_service.dart';
+import '../../data/services/scalping_engine.dart';
 import '../../data/services/telegram_service.dart';
 
 class ExecutionProvider extends ChangeNotifier {
@@ -267,18 +268,29 @@ class ExecutionProvider extends ChangeNotifier {
         final livePrice = bundle.primaryCandles.last.close;
         await evaluatePositionsAtPrice(_config.symbol, livePrice);
 
-        // 3. Analyze market with Scalping/Quant Engine
-        final analysis = await _aiService.performDeepChartAnalysis(
-          symbol: _config.symbol,
-          timeframe: _config.timeframe,
-          liveCandles: bundle.primaryCandles,
-          htf1hCandles: bundle.htf1hCandles,
-          htf4hCandles: bundle.htf4hCandles,
-          htf1dCandles: bundle.htf1dCandles,
-          orderFlow: bundle.orderFlow,
-          dataSourceWarning: bundle.dataSourceWarning,
-          apiKey: apiKey,
-        );
+        // 3. Analyze market with Sniper 6-Strategy Mode or Standard Quant/Scalping Engine
+        final analysis = _config.sniperOnlyMode
+            ? await ScalpingEngine().analyzeSniper(
+                symbol: _config.symbol,
+                timeframe: _config.timeframe,
+                candles: bundle.primaryCandles,
+                anchor15mCandles: bundle.htf1hCandles,
+                anchor1hCandles: bundle.htf4hCandles,
+                orderFlow: bundle.orderFlow,
+                dataSourceWarning: bundle.dataSourceWarning,
+                strictAPlusOnly: true,
+              )
+            : await _aiService.performDeepChartAnalysis(
+                symbol: _config.symbol,
+                timeframe: _config.timeframe,
+                liveCandles: bundle.primaryCandles,
+                htf1hCandles: bundle.htf1hCandles,
+                htf4hCandles: bundle.htf4hCandles,
+                htf1dCandles: bundle.htf1dCandles,
+                orderFlow: bundle.orderFlow,
+                dataSourceWarning: bundle.dataSourceWarning,
+                apiKey: apiKey,
+              );
 
         final signal = analysis.primarySignal;
 

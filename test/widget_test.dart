@@ -11,6 +11,7 @@ import 'package:trading_chart_ai/data/services/ai_trading_service.dart';
 import 'package:trading_chart_ai/data/services/mt5_execution_service.dart';
 import 'package:trading_chart_ai/data/services/news_session_service.dart';
 import 'package:trading_chart_ai/data/services/scalping_engine.dart';
+import 'package:trading_chart_ai/data/services/sniper_journal_service.dart';
 import 'package:trading_chart_ai/data/services/telegram_service.dart';
 import 'package:trading_chart_ai/presentation/providers/execution_provider.dart';
 
@@ -20,6 +21,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     AdaptiveLearningService.resetInMemoryForTest();
+    SniperJournalService.resetInMemoryForTest();
   });
 
   group('Institutional Quant & Self-Learning Engine Tests', () {
@@ -673,6 +675,72 @@ void main() {
       final merged = await learner.getWeights('XAUUSD', 'scalp_5m');
       expect(merged.wins, equals(10));
       expect(merged.losses, equals(2));
+    });
+
+    test('Dedicated 6-Strategy Sniper Engine detects A+ setup, computes Structural SL/TP, and logs to independent SniperJournalService', () async {
+      final engine = ScalpingEngine();
+      final sniperJournal = SniperJournalService();
+
+      // Strong bullish trend with RVOL surge + BOS above prior high
+      final candles = List.generate(120, (i) {
+        final base = 2600.0 + (i * 0.85);
+        final close = i == 119 ? base + 3.2 : (i == 118 ? base - 0.8 : base + 0.5);
+        return CandleData(
+          openTime: 1700000000000 + (i * 300000),
+          open: base - 0.3,
+          high: close + 0.6,
+          low: base - 1.2,
+          close: close,
+          volume: i == 119 ? 8500.0 : 2000.0,
+        );
+      });
+
+      final sniperRes = await engine.analyzeSniper(
+        symbol: 'XAUUSD',
+        timeframe: '5m',
+        candles: candles,
+        anchor15mCandles: candles,
+        anchor1hCandles: candles,
+        orderFlow: const OrderFlowSnapshot(
+          bidAskImbalance: 0.42,
+          bestBid: 2704.0,
+          bestAsk: 2704.4,
+          hasCryptoOrderFlow: true,
+        ),
+        strictAPlusOnly: false,
+      );
+
+      expect(sniperRes.scalpDetails, isNotNull);
+      expect(sniperRes.scalpDetails!.isSniperMode, isTrue);
+      expect(sniperRes.scalpDetails!.strategyHits.length, equals(6));
+      expect(sniperRes.scalpDetails!.rvol, greaterThan(2.0));
+      expect(sniperRes.scalpDetails!.confluenceCount, greaterThanOrEqualTo(2));
+      expect(sniperRes.primarySignal.direction, equals('BUY'));
+      expect(sniperRes.primarySignal.stopLoss, lessThan(sniperRes.currentPrice));
+      expect(sniperRes.primarySignal.takeProfits.length, equals(3));
+
+      await sniperJournal.recordAnalysis(sniperRes, customTimestampMs: 1700000000000 + 119 * 300000);
+      var recs = await sniperJournal.getRecords();
+      expect(recs.length, equals(1));
+      expect(recs.first.isOpen, isTrue);
+
+      // Next candle hits TP2 cleanly -> evaluates as WIN_TP2
+      final followCandles = [
+        CandleData(
+          openTime: 1700000000000 + 120 * 300000,
+          open: sniperRes.currentPrice,
+          high: sniperRes.primarySignal.takeProfits[1] + 2.0,
+          low: sniperRes.currentPrice - 0.5,
+          close: sniperRes.primarySignal.takeProfits[1] + 1.0,
+          volume: 3000.0,
+        ),
+      ];
+      final resolved = await sniperJournal.autoEvaluateOpenRecords('XAUUSD', followCandles);
+      expect(resolved, equals(1));
+
+      final stats = await sniperJournal.getStats();
+      expect(stats['wins'], equals(1));
+      expect(stats['winRate'], equals(100.0));
     });
   });
 }

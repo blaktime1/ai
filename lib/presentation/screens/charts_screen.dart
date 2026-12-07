@@ -7,6 +7,7 @@ import '../../data/services/ai_trading_service.dart';
 import '../../data/services/market_data_service.dart';
 import '../providers/settings_provider.dart';
 import '../providers/execution_provider.dart';
+import '../widgets/sniper_lab_panel.dart';
 import '../widgets/trading_chart_widget.dart';
 import 'auto_trader_screen.dart';
 
@@ -795,7 +796,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
       ),
       body: Column(
         children: [
-          // Top Two Tabs: تحليل كامل | إشارة تداول
+          // Top Three Tabs: تحليل كامل | إشارة تداول | قناص A+
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
             child: Row(
@@ -808,7 +809,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
                     onTap: () => setState(() => _activeTopTab = 0),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 Expanded(
                   child: _buildTopTab(
                     title: 'إشارة تداول',
@@ -817,9 +818,35 @@ class _ChartsScreenState extends State<ChartsScreen> {
                     onTap: () => setState(() => _activeTopTab = 1),
                   ),
                 ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _buildTopTab(
+                    title: 'قناص A+',
+                    icon: Icons.gps_fixed_rounded,
+                    isActive: _activeTopTab == 2,
+                    onTap: () => setState(() => _activeTopTab = 2),
+                  ),
+                ),
               ],
             ),
           ),
+
+          if (_activeTopTab == 2)
+            Expanded(
+              child: SniperLabPanel(
+                initialSymbol: _selectedSymbol,
+                onSymbolChanged: (sym) {
+                  final match = _symbols.where((e) => e['symbol'] == sym);
+                  if (match.isNotEmpty) {
+                    setState(() {
+                      _selectedSymbol = sym;
+                      _tvSymbol = match.first['tv']!;
+                    });
+                  }
+                },
+              ),
+            )
+          else ...[
 
           // Timeframe Filter Pills (مضاربة سريعة, تداول يومي, تداول متأرجح, طويل الأجل)
           Padding(
@@ -1005,6 +1032,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
               ),
             ),
           ),
+          ],
         ],
       ),
     );
@@ -1018,12 +1046,12 @@ class _ChartsScreenState extends State<ChartsScreen> {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(14),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
         decoration: BoxDecoration(
           color: isActive ? const Color(0xFF18150C) : const Color(0xFF121212),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: isActive ? AppTheme.goldBorder : const Color(0xFF262626),
             width: isActive ? 1.5 : 1,
@@ -1032,14 +1060,18 @@ class _ChartsScreenState extends State<ChartsScreen> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: isActive ? AppTheme.gold : const Color(0xFF757575), size: 20),
-            const SizedBox(width: 8),
-            Text(
-              title,
-              style: TextStyle(
-                color: isActive ? Colors.white : const Color(0xFF757575),
-                fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
-                fontSize: 13.5,
+            Icon(icon, color: isActive ? AppTheme.gold : const Color(0xFF757575), size: 17),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isActive ? Colors.white : const Color(0xFF757575),
+                  fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+                  fontSize: 12,
+                ),
               ),
             ),
           ],

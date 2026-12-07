@@ -285,6 +285,12 @@ class ScalpAnalysisDetails {
   final bool passesSpreadFilter;
   final String estimatedDuration;
   final List<ScalpStrategyHit> strategyHits;
+  final String sniperGrade; // '' | 'A+' | 'A' | 'B' | 'WAIT'
+  final double rvol;
+  final int confluenceCount;
+  final String marketRegime;
+  final String marketStudy;
+  final bool isSniperMode;
 
   const ScalpAnalysisDetails({
     required this.timeframe,
@@ -297,5 +303,11 @@ class ScalpAnalysisDetails {
     required this.passesSpreadFilter,
     required this.estimatedDuration,
     required this.strategyHits,
+    this.sniperGrade = '',
+    this.rvol = 1.0,
+    this.confluenceCount = 0,
+    this.marketRegime = '',
+    this.marketStudy = '',
+    this.isSniperMode = false,
   });
 }

@@ -20,6 +20,7 @@ class BotConfig {
   final bool enableSessionFilter;
   final String sessionMode; // ALL | LONDON_NY | NY_OVERLAP
   final bool enableNewsShield;
+  final bool sniperOnlyMode;
 
   const BotConfig({
     this.mode = ExecutionMode.paper,
@@ -41,6 +42,7 @@ class BotConfig {
     this.enableSessionFilter = false,
     this.sessionMode = 'LONDON_NY',
     this.enableNewsShield = true,
+    this.sniperOnlyMode = false,
   });
 
   BotConfig copyWith({
@@ -63,6 +65,7 @@ class BotConfig {
     bool? enableSessionFilter,
     String? sessionMode,
     bool? enableNewsShield,
+    bool? sniperOnlyMode,
   }) {
     return BotConfig(
       mode: mode ?? this.mode,
@@ -86,6 +89,7 @@ class BotConfig {
       enableSessionFilter: enableSessionFilter ?? this.enableSessionFilter,
       sessionMode: sessionMode ?? this.sessionMode,
       enableNewsShield: enableNewsShield ?? this.enableNewsShield,
+      sniperOnlyMode: sniperOnlyMode ?? this.sniperOnlyMode,
     );
   }
 
@@ -109,6 +113,7 @@ class BotConfig {
         'enableSessionFilter': enableSessionFilter,
         'sessionMode': sessionMode,
         'enableNewsShield': enableNewsShield,
+        'sniperOnlyMode': sniperOnlyMode,
       };
 
   factory BotConfig.fromJson(Map<String, dynamic> json) {
@@ -140,6 +145,7 @@ class BotConfig {
       enableSessionFilter: json['enableSessionFilter'] == true,
       sessionMode: json['sessionMode']?.toString() ?? 'LONDON_NY',
       enableNewsShield: json['enableNewsShield'] ?? true,
+      sniperOnlyMode: json['sniperOnlyMode'] == true,
     );
   }
 }

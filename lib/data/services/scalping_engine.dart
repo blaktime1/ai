@@ -31,6 +31,11 @@ class ScalpEvaluation {
   final String waitReason;
   final List<ScalpStrategyHit> hits;
   final Map<String, double> factorScores;
+  final String sniperGrade; // A+ | A | B | WAIT
+  final double rvol;
+  final int confluenceCount;
+  final String marketRegime;
+  final String marketStudy;
 
   const ScalpEvaluation({
     required this.direction,
@@ -58,6 +63,11 @@ class ScalpEvaluation {
     required this.waitReason,
     required this.hits,
     required this.factorScores,
+    this.sniperGrade = '',
+    this.rvol = 1.0,
+    this.confluenceCount = 0,
+    this.marketRegime = '',
+    this.marketStudy = '',
   });
 }
 
@@ -758,5 +768,445 @@ class ScalpingEngine {
       'bwPct': currentBw,
       'isSqueeze': isSqueeze ? 1.0 : 0.0,
     };
+  }
+
+  // ====================================================================
+  // DEDICATED 6-STRATEGY SNIPER ENGINE (A+ Confluence + Structural SL + Market Study)
+  // ====================================================================
+
+  Future<AiAnalysisResult> analyzeSniper({
+    required String symbol,
+    required String timeframe, // 1m | 3m | 5m | 15m
+    required List<CandleData> candles,
+    List<CandleData> anchor15mCandles = const [],
+    List<CandleData> anchor1hCandles = const [],
+    OrderFlowSnapshot orderFlow = const OrderFlowSnapshot(),
+    String? dataSourceWarning,
+    bool strictAPlusOnly = true,
+  }) async {
+    final profileTf = 'sniper_$timeframe';
+    final learningOutcome = await _learningService.autoResolvePendingTrades(
+      symbol: symbol,
+      timeframe: profileTf,
+      liveCandles: candles,
+    );
+    final weights = learningOutcome.updatedWeights;
+
+    final mtfContext = TechnicalAnalysisEngine.evaluateMtf(
+      primary: candles,
+      h1: anchor15mCandles.isNotEmpty ? anchor15mCandles : candles,
+      h4: anchor1hCandles.isNotEmpty ? anchor1hCandles : candles,
+      d1: anchor1hCandles.isNotEmpty ? anchor1hCandles : candles,
+    );
+
+    final backtest = runScalpMicroBacktest(
+      symbol: symbol,
+      candles: candles,
+      weights: weights,
+    );
+
+    final eval = evaluateSniperSetup(
+      symbol: symbol,
+      timeframe: timeframe,
+      candles: candles,
+      weights: weights,
+      mtfContext: mtfContext,
+      orderFlow: orderFlow,
+      backtest: backtest,
+      strictAPlusOnly: strictAPlusOnly,
+    );
+
+    final indicators = TechnicalAnalysisEngine.calculate(
+      candles,
+      weights: weights,
+      mtfContext: mtfContext,
+      orderFlow: orderFlow,
+      backtest: backtest,
+    );
+
+    final scalpDetails = ScalpAnalysisDetails(
+      timeframe: timeframe,
+      stochK: eval.stochK,
+      stochD: eval.stochD,
+      isSqueezeActive: eval.isSqueezeActive,
+      bbBandwidthPct: eval.bbBandwidthPct,
+      spreadPct: eval.spreadPct,
+      expectedRewardPct: eval.expectedRewardPct,
+      passesSpreadFilter: eval.passesSpreadFilter,
+      estimatedDuration: _estimatedDurationForTf(timeframe),
+      strategyHits: eval.hits,
+      sniperGrade: eval.sniperGrade,
+      rvol: eval.rvol,
+      confluenceCount: eval.confluenceCount,
+      marketRegime: eval.marketRegime,
+      marketStudy: eval.marketStudy,
+      isSniperMode: true,
+    );
+
+    final price = indicators.currentPrice;
+    final isWait = eval.direction == 'WAIT';
+    final isBuy = eval.direction == 'BUY';
+    final dec = price < 10 ? 5 : 2;
+
+    if (isWait) {
+      return AiAnalysisResult(
+        symbol: symbol,
+        indicators: indicators,
+        currentPrice: price,
+        backtest: backtest,
+        mtfContext: mtfContext,
+        orderFlow: orderFlow,
+        adaptiveWeights: weights,
+        newlyResolvedCount: learningOutcome.newlyResolvedCount,
+        dataSourceWarning: dataSourceWarning,
+        scalpDetails: scalpDetails,
+        primarySignal: PrimarySignal(
+          direction: 'WAIT',
+          orderType: 'WAIT_SNIPER_CONFLUENCE',
+          entryFrom: eval.entryFrom,
+          entryTo: eval.entryTo,
+          stopLoss: eval.stopLoss,
+          takeProfits: [eval.tp1, eval.tp2, eval.tp3],
+          setupDescription: 'قناص السوق ($timeframe — ${eval.sniperGrade}) | توافق ${eval.confluenceCount}/6',
+          favourability: eval.confidence,
+          reasoning: '${eval.waitReason}\n\n${eval.marketStudy}',
+          generalAnalysis: eval.marketStudy,
+        ),
+        counterTrade: CounterTrade(
+          direction: 'WAIT',
+          orderType: 'NONE',
+          entryFrom: eval.entryFrom,
+          entryTo: eval.entryTo,
+          stopLoss: eval.stopLoss,
+          takeProfit: eval.tp1,
+          riskLevel: 'LOW',
+          description: 'في انتظار تحقق توافق القناص المطلوب.',
+        ),
+        aiRecommendation: 'خطة القناص المرجعية عند الانفجار: دخول ${eval.entryFrom.toStringAsFixed(dec)} | SL ${eval.stopLoss.toStringAsFixed(dec)} | TP1 ${eval.tp1.toStringAsFixed(dec)}.',
+      );
+    }
+
+    final activeNames = eval.hits
+        .where((h) => h.bias == eval.direction && h.strength > 0.25)
+        .map((h) => h.name)
+        .take(3)
+        .join(' + ');
+
+    return AiAnalysisResult(
+      symbol: symbol,
+      indicators: indicators,
+      currentPrice: price,
+      backtest: backtest,
+      mtfContext: mtfContext,
+      orderFlow: orderFlow,
+      adaptiveWeights: weights,
+      newlyResolvedCount: learningOutcome.newlyResolvedCount,
+      dataSourceWarning: dataSourceWarning,
+      scalpDetails: scalpDetails,
+      primarySignal: PrimarySignal(
+        direction: eval.direction,
+        orderType: isBuy ? 'MARKET_BUY' : 'MARKET_SELL',
+        entryFrom: eval.entryFrom,
+        entryTo: eval.entryTo,
+        stopLoss: eval.stopLoss,
+        takeProfits: [eval.tp1, eval.tp2, eval.tp3],
+        setupDescription: 'صفقة قناص ${eval.sniperGrade} ($timeframe | ${eval.confluenceCount}/6): $activeNames',
+        favourability: eval.confidence,
+        reasoning: 'قوة التوافق: ${eval.confluenceCount}/6 | سيولة RVOL: ${eval.rvol.toStringAsFixed(2)}x | النظام: ${eval.marketRegime}\n${eval.marketStudy}',
+        generalAnalysis: eval.marketStudy,
+      ),
+      counterTrade: CounterTrade(
+        direction: isBuy ? 'SELL' : 'BUY',
+        orderType: isBuy ? 'SELL_STOP' : 'BUY_STOP',
+        entryFrom: eval.stopLoss,
+        entryTo: eval.stopLoss,
+        stopLoss: isBuy ? eval.stopLoss + eval.atr : eval.stopLoss - eval.atr,
+        takeProfit: isBuy ? eval.stopLoss - (eval.atr * 1.8) : eval.stopLoss + (eval.atr * 1.8),
+        riskLevel: 'HIGH',
+        description: 'إشارة تحوط فقط إذا انكسر الوقف الهيكلي بسيولة RVOL مرتفعة.',
+      ),
+      aiRecommendation: 'توجيه القناص (${eval.sniperGrade}): أغلق 50% عند TP1 (${eval.tp1.toStringAsFixed(dec)}) وانقل الوقف الهيكلي لنقطة الدخول، وتابع لـ TP2 (${eval.tp2.toStringAsFixed(dec)}) ثم TP3 (${eval.tp3.toStringAsFixed(dec)}).',
+    );
+  }
+
+  /// Evaluates 6 institutional Sniper strategies with 2-bar Liquidity Sweep, FVG Imbalance,
+  /// RVOL Surge BOS, Structural Smart Stop Loss, and Grade A+/A/B Confluence Scoring.
+  static ScalpEvaluation evaluateSniperSetup({
+    required String symbol,
+    String timeframe = '5m',
+    required List<CandleData> candles,
+    AdaptiveWeights weights = const AdaptiveWeights(),
+    MultiTimeframeContext? mtfContext,
+    OrderFlowSnapshot orderFlow = const OrderFlowSnapshot(),
+    BacktestSummary? backtest,
+    bool strictAPlusOnly = false,
+  }) {
+    final base = evaluateScalpSetup(
+      symbol: symbol,
+      candles: candles,
+      weights: weights,
+      mtfContext: mtfContext,
+      orderFlow: orderFlow,
+      backtest: backtest,
+    );
+
+    if (candles.length < 35) {
+      return ScalpEvaluation(
+        direction: 'WAIT',
+        netScore: 0.0,
+        confidence: 0,
+        atr: 0.0,
+        adx: 0.0,
+        rsi: 50.0,
+        ema9: 0.0,
+        ema21: 0.0,
+        vwap: 0.0,
+        stochK: 50.0,
+        stochD: 50.0,
+        isSqueezeActive: false,
+        bbBandwidthPct: 0.0,
+        spreadPct: base.spreadPct,
+        expectedRewardPct: 0.0,
+        passesSpreadFilter: false,
+        entryFrom: 0.0,
+        entryTo: 0.0,
+        stopLoss: 0.0,
+        tp1: 0.0,
+        tp2: 0.0,
+        tp3: 0.0,
+        waitReason: base.waitReason,
+        hits: base.hits,
+        factorScores: base.factorScores,
+        sniperGrade: 'WAIT',
+        rvol: 1.0,
+        confluenceCount: 0,
+        marketRegime: 'بيانات غير كافية',
+        marketStudy: 'بيانات الشموع أقل من 35 شمعة لإجراء دراسة القناص.',
+      );
+    }
+
+    final price = candles.last.close;
+    final last = candles.last;
+    final prev = candles[candles.length - 2];
+    final prev2 = candles[candles.length - 3];
+    final volumes = candles.map((c) => c.volume).toList();
+    final avgVol20 = TechnicalAnalysisEngine.calculateSma(volumes, 20);
+    final double rvol = avgVol20 > 0 ? (last.volume / avgVol20) : 1.0;
+
+    // Clone base hits and upgrade Strategy 3 to 2-Bar Liquidity Sweep + Confirmation
+    final List<ScalpStrategyHit> hits = List<ScalpStrategyHit>.from(base.hits);
+    final priorWindow = candles.sublist(max(0, candles.length - 24), candles.length - 2);
+    final priorLow = priorWindow.map((c) => c.low).reduce(min);
+    final priorHigh = priorWindow.map((c) => c.high).reduce(max);
+    final bool twoBarBullSweep =
+        prev.low < priorLow && prev.close >= priorLow && last.isBullish && last.close > prev.high;
+    final bool twoBarBearSweep =
+        prev.high > priorHigh && prev.close <= priorHigh && !last.isBullish && last.close < prev.low;
+
+    double upgradedSweepScore = 0.0;
+    final sweepIdx = hits.indexWhere((h) => h.id == 'liquidity_sweep');
+    if (sweepIdx != -1) {
+      if (hits[sweepIdx].bias == 'BUY') upgradedSweepScore = hits[sweepIdx].strength;
+      if (hits[sweepIdx].bias == 'SELL') upgradedSweepScore = -hits[sweepIdx].strength;
+      if (twoBarBullSweep) {
+        upgradedSweepScore = 0.95;
+        hits[sweepIdx] = const ScalpStrategyHit(
+          id: 'liquidity_sweep',
+          name: 'مصيدة السيولة (شمعتان + MSS)',
+          bias: 'BUY',
+          strength: 0.95,
+          description: 'كسر وهمي لقاع السيولة تبعته شمعة ابتلاعية صاعدة تؤكد تغيير الهيكل.',
+        );
+      } else if (twoBarBearSweep) {
+        upgradedSweepScore = -0.95;
+        hits[sweepIdx] = const ScalpStrategyHit(
+          id: 'liquidity_sweep',
+          name: 'مصيدة السيولة (شمعتان + MSS)',
+          bias: 'SELL',
+          strength: 0.95,
+          description: 'كسر وهمي لقمة السيولة تبعته شمعة تصريف هابطة تؤكد تغيير الهيكل.',
+        );
+      }
+    }
+
+    // Strategy 5: 3-Candle FVG Imbalance Sniper + Rejection
+    double fvgScore = 0.0;
+    String fvgBias = 'NEUTRAL';
+    String fvgDesc = 'لا توجد فجوة قيمة عادلة (FVG) نشطة قيد الاختبار.';
+    for (int j = candles.length - 8; j <= candles.length - 2; j++) {
+      if (j < 2) continue;
+      final c1 = candles[j - 2];
+      final c2 = candles[j - 1];
+      final c3 = candles[j];
+      final bullImpulse = (c2.close - c2.open) > (base.atr * 0.65);
+      final bearImpulse = (c2.open - c2.close) > (base.atr * 0.65);
+      if (bullImpulse && c1.high < c3.low && last.low <= c3.low && last.close >= c1.high && last.isBullish) {
+        fvgScore = 0.88;
+        fvgBias = 'BUY';
+        fvgDesc = 'ارتداد من فجوة قيمة عادلة صاعدة FVG [${c1.high.toStringAsFixed(2)} - ${c3.low.toStringAsFixed(2)}].';
+        break;
+      } else if (bearImpulse && c1.low > c3.high && last.high >= c3.high && last.close <= c1.low && !last.isBullish) {
+        fvgScore = -0.88;
+        fvgBias = 'SELL';
+        fvgDesc = 'رفض سعري من فجوة قيمة عادلة هابطة FVG [${c3.high.toStringAsFixed(2)} - ${c1.low.toStringAsFixed(2)}].';
+        break;
+      }
+    }
+    hits.add(ScalpStrategyHit(
+      id: 'fvg_sniper',
+      name: 'قناص فجوات القيمة (FVG)',
+      bias: fvgBias,
+      strength: fvgScore.abs(),
+      description: fvgDesc,
+    ));
+
+    // Strategy 6: RVOL Volume Surge + 12-Bar Micro-Structure Breakout (BOS)
+    double bosScore = 0.0;
+    String bosBias = 'NEUTRAL';
+    String bosDesc = 'السيولة النسبية RVOL=${rvol.toStringAsFixed(2)}x بدون كسر هيكلي اندفاعي.';
+    final recent12 = candles.sublist(max(0, candles.length - 13), candles.length - 1);
+    final high12 = recent12.map((c) => c.high).reduce(max);
+    final low12 = recent12.map((c) => c.low).reduce(min);
+
+    if (rvol >= 1.30 && last.close > high12 && last.isBullish) {
+      bosScore = rvol >= 1.60 ? 0.95 : 0.80;
+      bosBias = 'BUY';
+      bosDesc = 'كسر هيكل صاعد BOS فوق ${high12.toStringAsFixed(2)} بسيولة RVOL=${rvol.toStringAsFixed(2)}x 🔥.';
+    } else if (rvol >= 1.30 && last.close < low12 && !last.isBullish) {
+      bosScore = rvol >= 1.60 ? -0.95 : -0.80;
+      bosBias = 'SELL';
+      bosDesc = 'كسر هيكل هابط BOS تحت ${low12.toStringAsFixed(2)} بسيولة RVOL=${rvol.toStringAsFixed(2)}x 🔥.';
+    } else if (rvol >= 1.45 && last.close > prev2.high && last.isBullish) {
+      bosScore = 0.50;
+      bosBias = 'BUY';
+      bosDesc = 'طفرة حجم شرائي RVOL=${rvol.toStringAsFixed(2)}x مع زخم إغلاق إيجابي.';
+    } else if (rvol >= 1.45 && last.close < prev2.low && !last.isBullish) {
+      bosScore = -0.50;
+      bosBias = 'SELL';
+      bosDesc = 'طفرة حجم بيعي RVOL=${rvol.toStringAsFixed(2)}x مع زخم إغلاق سلبي.';
+    }
+    hits.add(ScalpStrategyHit(
+      id: 'rvol_bos',
+      name: 'انفجار السيولة RVOL + BOS',
+      bias: bosBias,
+      strength: bosScore.abs(),
+      description: bosDesc,
+    ));
+
+    // Recompute Weighted Sniper Score across 6 factors
+    final double sniperNetScore = ((base.netScore * 0.65) +
+            ((fvgScore + bosScore + upgradedSweepScore) / 3.0) * 0.35)
+        .clamp(-1.0, 1.0);
+
+    String biasDir = sniperNetScore >= 0 ? 'BUY' : 'SELL';
+    final bool isBuy = biasDir == 'BUY';
+    final int confluence = hits.where((h) => h.bias == biasDir && h.strength >= 0.30).length;
+
+    // Structural Smart Stop Loss behind recent 6-candle swing extreme
+    final swing6 = candles.sublist(max(0, candles.length - 6));
+    final double swingLow = swing6.map((c) => c.low).reduce(min);
+    final double swingHigh = swing6.map((c) => c.high).reduce(max);
+    final double minSl = max(base.atr * 1.05, price * 0.0012);
+    final double maxSl = max(base.atr * 2.15, minSl * 1.5);
+    final double rawStructDist = isBuy
+        ? ((price - swingLow) + base.atr * 0.30)
+        : ((swingHigh - price) + base.atr * 0.30);
+    final double slDist = rawStructDist.clamp(minSl, maxSl).toDouble();
+
+    final double entryFrom = isBuy ? price - (base.atr * 0.12) : price;
+    final double entryTo = isBuy ? price : price + (base.atr * 0.12);
+    final double sl = isBuy ? (price - slDist) : (price + slDist);
+    final double tp1 = isBuy ? (price + slDist * 1.45) : (price - slDist * 1.45);
+    final double tp2 = isBuy ? (price + slDist * 2.35) : (price - slDist * 2.35);
+    final double tp3 = isBuy ? (price + slDist * 3.40) : (price - slDist * 3.40);
+    final double rewardPct = price > 0 ? ((tp1 - price).abs() / price) * 100.0 : 0.0;
+    final bool passesSpread = rewardPct >= max(base.spreadPct * 2.5, 0.08);
+
+    // Determine Sniper Grade (A+ / A / B / WAIT)
+    String grade;
+    if (!passesSpread || base.adx < 15.0 && !base.isSqueezeActive && upgradedSweepScore == 0.0) {
+      grade = 'WAIT';
+    } else if (confluence >= 3 && sniperNetScore.abs() >= 0.38 && rvol >= 1.15 && base.adx >= 18.0) {
+      grade = 'A+';
+    } else if (confluence >= 2 && sniperNetScore.abs() >= 0.24) {
+      grade = 'A';
+    } else if (sniperNetScore.abs() >= 0.16) {
+      grade = 'B';
+    } else {
+      grade = 'WAIT';
+    }
+
+    String finalDir = biasDir;
+    String waitReason = '';
+    if (grade == 'WAIT') {
+      finalDir = 'WAIT';
+      waitReason = base.waitReason.isNotEmpty
+          ? base.waitReason
+          : 'التوافق الحالي ($confluence/6) لا يكفي لصفقة قناص منضبطة.';
+    } else if (strictAPlusOnly && grade != 'A+') {
+      finalDir = 'WAIT';
+      waitReason = 'وضع القناص الصارم (A+ Only) مفعّل — التصنيف الحالي ($grade) بتوافق $confluence/6 وسيولة RVOL=${rvol.toStringAsFixed(2)}x لم يصل بعد لرتبة A+ النارية.';
+    } else if (mtfContext != null &&
+        ((isBuy && mtfContext.alignmentScore < -0.55) || (!isBuy && mtfContext.alignmentScore > 0.55)) &&
+        upgradedSweepScore == 0.0) {
+      finalDir = 'WAIT';
+      grade = 'WAIT';
+      waitReason = 'الإشارة تعاكس الأطر الزمنية الكبرى (${mtfContext.summary}) بدون مصيدة سيولة مؤكدة.';
+    }
+
+    // Market Regime + Study Summary
+    String regime;
+    if (base.isSqueezeActive) {
+      regime = 'تجميع انكماشي جاهز للانفجار (Squeeze)';
+    } else if (rvol >= 1.45 && base.adx >= 22.0) {
+      regime = 'انفجار سيولة وزخم مؤسسي 🔥';
+    } else if (base.adx >= 20.0) {
+      regime = 'اتجاه نشط (Trending)';
+    } else {
+      regime = 'تذبذب عرضي ضعيف (Range)';
+    }
+
+    final study =
+        '• حالة السوق ($timeframe): $regime | قوة الاتجاه ADX=${base.adx.toStringAsFixed(1)} | ATR=${base.atr.toStringAsFixed(price < 10 ? 5 : 2)}\n'
+        '• السيولة النسبية (RVOL): ${rvol.toStringAsFixed(2)}x مقارنة بمتوسط 20 شمعة ${rvol >= 1.3 ? "(دخول مؤسسي قوي ✅)" : "(سيولة متوسطة)"}\n'
+        '• توافق الاستراتيجيات الست: $confluence من أصل 6 باتجاه $biasDir (الرتبة: $grade)\n'
+        '• الأطر الداعمة (MTF): ${mtfContext?.summary ?? "غير متاح"} | فلتر السبريد: ${passesSpread ? "ناجح (${rewardPct.toStringAsFixed(2)}%)" : "ضيق"}';
+
+    int confidence = (54 + (sniperNetScore.abs() * 48) + (confluence * 4)).round().clamp(45, 97);
+    if (grade == 'A+') confidence = max(confidence, 85);
+    if (finalDir == 'WAIT') confidence = min(62, confidence);
+
+    return ScalpEvaluation(
+      direction: finalDir,
+      netScore: sniperNetScore,
+      confidence: confidence,
+      atr: base.atr,
+      adx: base.adx,
+      rsi: base.rsi,
+      ema9: base.ema9,
+      ema21: base.ema21,
+      vwap: base.vwap,
+      stochK: base.stochK,
+      stochD: base.stochD,
+      isSqueezeActive: base.isSqueezeActive,
+      bbBandwidthPct: base.bbBandwidthPct,
+      spreadPct: base.spreadPct,
+      expectedRewardPct: rewardPct,
+      passesSpreadFilter: passesSpread,
+      entryFrom: entryFrom,
+      entryTo: entryTo,
+      stopLoss: sl,
+      tp1: tp1,
+      tp2: tp2,
+      tp3: tp3,
+      waitReason: waitReason,
+      hits: hits,
+      factorScores: base.factorScores,
+      sniperGrade: grade,
+      rvol: rvol,
+      confluenceCount: confluence,
+      marketRegime: regime,
+      marketStudy: study,
+    );
   }
 }

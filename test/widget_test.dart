@@ -603,7 +603,76 @@ void main() {
         ),
       );
       expect(killReply, contains('Kill Switch'));
+
+      final backupReply = await exec.handleTelegramCommand(
+        const TelegramIncomingCommand(
+          updateId: 4,
+          chatId: '123456',
+          rawText: '/backup_brain',
+          command: '/backup_brain',
+          args: [],
+          dateSeconds: 1796550003,
+        ),
+      );
+      expect(backupReply, contains('ai_tradex_brain.json'));
       exec.dispose();
+    });
+
+    test('Built-in seed priors calibrate new installs and Brain JSON exports/imports/merges cleanly', () async {
+      final learner = AdaptiveLearningService();
+
+      // Fresh install already has calibrated prior weights for XAUUSD scalp_5m
+      final seedW = await learner.getWeights('XAUUSD', 'scalp_5m');
+      expect(seedW.trendMtfWeight, greaterThan(1.25));
+      expect(seedW.learnedNotes, isNotEmpty);
+
+      // Train custom profile and export brain JSON
+      await learner.saveWeights(
+        'XAUUSD',
+        'scalp_5m',
+        seedW.copyWith(
+          trendMtfWeight: 1.85,
+          totalTrades: 6,
+          wins: 5,
+          losses: 1,
+          learnedNotes: const ['✅ درس مخصص: تعزيز وزن السيولة في جلسة نيويورك'],
+        ),
+      );
+      await learner.recordPrediction(
+        symbol: 'XAUUSD',
+        timeframe: 'scalp_5m',
+        direction: 'BUY',
+        entryPrice: 2655.0,
+        stopLoss: 2648.0,
+        takeProfit1: 2665.0,
+        takeProfit2: 2675.0,
+        factorScores: const {'trendMtf': 0.8},
+      );
+
+      final exported = await learner.exportBrainJson();
+      expect(exported, contains('ai_tradex_brain_v1'));
+      expect(exported, contains('1.85'));
+
+      // Wipe in-memory & prefs (simulate fresh device install)
+      AdaptiveLearningService.resetInMemoryForTest();
+      SharedPreferences.setMockInitialValues({});
+
+      final importRes = await learner.importBrainJson(exported, merge: false);
+      expect(importRes.ok, isTrue);
+      expect(importRes.importedProfiles, greaterThanOrEqualTo(1));
+      expect(importRes.importedTrades, equals(1));
+
+      final restored = await learner.getWeights('XAUUSD', 'scalp_5m');
+      expect(restored.trendMtfWeight, closeTo(1.85, 0.001));
+      expect(restored.wins, equals(5));
+      expect(restored.losses, equals(1));
+
+      // Smart merge combines another device's brain cleanly
+      final secondImport = await learner.importBrainJson(exported, merge: true);
+      expect(secondImport.ok, isTrue);
+      final merged = await learner.getWeights('XAUUSD', 'scalp_5m');
+      expect(merged.wins, equals(10));
+      expect(merged.losses, equals(2));
     });
   });
 }

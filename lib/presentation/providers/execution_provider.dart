@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/models/ai_analysis_result.dart';
 import '../../data/models/execution_models.dart';
+import '../../data/services/adaptive_learning_service.dart';
 import '../../data/services/ai_trading_service.dart';
 import '../../data/services/market_data_service.dart';
 import '../../data/services/mt5_execution_service.dart';
@@ -888,6 +889,24 @@ class ExecutionProvider extends ChangeNotifier {
       case '/close_all':
         await killSwitchAll();
         return '🚨 تم تنفيذ <b>Kill Switch</b>: إيقاف البوت التلقائي وإغلاق/إلغاء جميع الصفقات.';
+
+      case '/backup_brain':
+        final learner = AdaptiveLearningService();
+        final brainJson = await learner.exportBrainJson();
+        final summary = await learner.getBrainSummary();
+        final prefs = await _getPrefs();
+        final token = (prefs?.getString(TelegramService.tokenPrefKey) ?? '').trim();
+        final chatId = (prefs?.getString(TelegramService.chatIdPrefKey) ?? '').trim();
+        if (token.isNotEmpty && chatId.isNotEmpty) {
+          await _telegramService.sendDocumentJson(
+            botToken: token,
+            chatId: chatId,
+            filename: 'ai_tradex_brain.json',
+            jsonContent: brainJson,
+            caption: '🧠 نسخة ذاكرة التعلّم الذاتي (${summary['profilesCount']} ملفات | ${summary['resolvedCount']} صفقة مقيمة)',
+          );
+        }
+        return '🧠 تم تجهيز وإرسال ملف الذاكرة (<code>ai_tradex_brain.json</code>):\n• الملفات المحفوظة: ${summary['profilesCount']}\n• الصفقات المقيمة: ${summary['resolvedCount']} (${summary['wins']} ربح / ${summary['losses']} خسارة)';
 
       default:
         return '❓ أمر غير معروف: <code>${cmd.command}</code>\nأرسل /start لعرض جميع الأوامر المتاحة.';

@@ -250,6 +250,96 @@ class _ChartsScreenState extends State<ChartsScreen> {
                       ),
                     ),
 
+                    if (primary.stopLoss > 0 && primary.takeProfits.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF141414),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: isWait ? AppTheme.gold.withValues(alpha: 0.3) : statusColor.withValues(alpha: 0.55),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              isWait
+                                  ? '📐 مستويات الاختراق والوقف المرجعية (قبل التفعيل):'
+                                  : '🎯 الأهداف ووقف الخسارة الفورية:',
+                              style: TextStyle(
+                                color: isWait ? AppTheme.gold : Colors.white,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildIndicatorCard(
+                                    'الدخول',
+                                    primary.entryFrom < 10
+                                        ? primary.entryFrom.toStringAsFixed(5)
+                                        : currency.format(primary.entryFrom),
+                                    AppTheme.gold,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: _buildIndicatorCard(
+                                    'وقف الخسارة SL',
+                                    primary.stopLoss < 10
+                                        ? primary.stopLoss.toStringAsFixed(5)
+                                        : currency.format(primary.stopLoss),
+                                    AppTheme.sellRed,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildIndicatorCard(
+                                    'TP1 (50%+BE)',
+                                    primary.takeProfits[0] < 10
+                                        ? primary.takeProfits[0].toStringAsFixed(5)
+                                        : currency.format(primary.takeProfits[0]),
+                                    AppTheme.buyGreen,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                if (primary.takeProfits.length > 1)
+                                  Expanded(
+                                    child: _buildIndicatorCard(
+                                      'TP2',
+                                      primary.takeProfits[1] < 10
+                                          ? primary.takeProfits[1].toStringAsFixed(5)
+                                          : currency.format(primary.takeProfits[1]),
+                                      AppTheme.buyGreen,
+                                    ),
+                                  ),
+                                if (primary.takeProfits.length > 2) ...[
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: _buildIndicatorCard(
+                                      'TP3',
+                                      primary.takeProfits[2] < 10
+                                          ? primary.takeProfits[2].toStringAsFixed(5)
+                                          : currency.format(primary.takeProfits[2]),
+                                      AppTheme.gold,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+
                     const SizedBox(height: 16),
 
                     // Self-Learning & Micro-Backtest & MTF Intelligence Card

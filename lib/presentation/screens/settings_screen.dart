@@ -4,6 +4,7 @@ import '../../core/theme/app_theme.dart';
 import '../../data/services/telegram_service.dart';
 import '../providers/execution_provider.dart';
 import '../providers/settings_provider.dart';
+import '../widgets/brain_portability_card.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -348,6 +349,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
+
+          const SizedBox(height: 16),
+
+          const BrainPortabilityCard(),
 
           const SizedBox(height: 16),
 

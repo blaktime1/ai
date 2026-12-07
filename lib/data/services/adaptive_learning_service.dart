@@ -1,7 +1,23 @@
 import 'dart:convert';
+import 'dart:math';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/candle_data.dart';
 import '../models/learning_models.dart';
+
+class BrainImportResult {
+  final bool ok;
+  final String message;
+  final int importedProfiles;
+  final int importedTrades;
+
+  const BrainImportResult({
+    required this.ok,
+    required this.message,
+    this.importedProfiles = 0,
+    this.importedTrades = 0,
+  });
+}
 
 class LearningResolutionOutcome {
   final AdaptiveWeights updatedWeights;
@@ -20,11 +36,115 @@ class LearningResolutionOutcome {
 class AdaptiveLearningService {
   static const String _weightsKeyPrefix = 'adaptive_weights_v1_';
   static const String _journalKey = 'adaptive_trade_journal_v1';
+  static const String brainSchema = 'ai_tradex_brain_v1';
 
   // In-memory cache & fallback (ensures fast reads and testability even without platform channel)
   static final Map<String, AdaptiveWeights> _memoryWeights = {};
   static List<RecordedTradePrediction> _memoryJournal = [];
   static bool _journalLoaded = false;
+  static Map<String, AdaptiveWeights>? _assetSeedCache;
+
+  /// Synchronous built-in baseline priors so fresh installs never start uncalibrated
+  static AdaptiveWeights _builtInPriorFor(String profileKey) {
+    if (_assetSeedCache != null && _assetSeedCache!.containsKey(profileKey)) {
+      return _assetSeedCache![profileKey]!;
+    }
+    switch (profileKey) {
+      case 'XAUUSD:scalp_5m':
+        return const AdaptiveWeights(
+          trendMtfWeight: 1.38,
+          smcStructureWeight: 1.32,
+          momentumWeight: 0.90,
+          volumeFlowWeight: 1.18,
+          liquiditySweepWeight: 1.35,
+          macroWeight: 1.15,
+          learnedNotes: [
+            '🏛️ معرفة مدمجة للذهب 5m: أولوية لاصطياد السيولة وتوافق DXY وتجنب التذبذب العرضي.',
+          ],
+        );
+      case 'XAUUSD:scalp_1m':
+        return const AdaptiveWeights(
+          trendMtfWeight: 1.35,
+          smcStructureWeight: 1.25,
+          momentumWeight: 0.85,
+          volumeFlowWeight: 1.25,
+          liquiditySweepWeight: 1.40,
+          macroWeight: 1.10,
+          learnedNotes: [
+            '⚡ معرفة مدمجة للذهب 1m: تشديد فلتر السبريد والتركيز على ارتدادات VWAP وقت جلسة لندن/نيويورك.',
+          ],
+        );
+      case 'XAUUSD:15m':
+        return const AdaptiveWeights(
+          trendMtfWeight: 1.30,
+          smcStructureWeight: 1.28,
+          momentumWeight: 0.92,
+          volumeFlowWeight: 1.10,
+          liquiditySweepWeight: 1.25,
+          macroWeight: 1.12,
+          learnedNotes: [
+            '📊 معرفة مدمجة للذهب 15m: احترام كتل الأوامر Order Blocks وعلاقة الذهب العكسية مع الدولار.',
+          ],
+        );
+      case 'BTCUSDT:scalp_5m':
+        return const AdaptiveWeights(
+          trendMtfWeight: 1.32,
+          smcStructureWeight: 1.18,
+          momentumWeight: 1.05,
+          volumeFlowWeight: 1.28,
+          liquiditySweepWeight: 1.25,
+          macroWeight: 0.70,
+          learnedNotes: [
+            '₿ معرفة مدمجة للبيتكوين 5m: الاعتماد على عدم توازن دفتر الأوامر والـ Bollinger Squeeze.',
+          ],
+        );
+      case 'BTCUSDT:15m':
+        return const AdaptiveWeights(
+          trendMtfWeight: 1.30,
+          smcStructureWeight: 1.22,
+          momentumWeight: 1.02,
+          volumeFlowWeight: 1.24,
+          liquiditySweepWeight: 1.20,
+          macroWeight: 0.75,
+          learnedNotes: [
+            '₿ معرفة مدمجة للبيتكوين 15m: متابعة توافق 1H/4H وجدران السيولة.',
+          ],
+        );
+      case 'EURUSD:scalp_5m':
+        return const AdaptiveWeights(
+          trendMtfWeight: 1.34,
+          smcStructureWeight: 1.24,
+          momentumWeight: 0.88,
+          volumeFlowWeight: 1.05,
+          liquiditySweepWeight: 1.30,
+          macroWeight: 1.28,
+          learnedNotes: [
+            '💶 معرفة مدمجة لليورو 5m: حساسية عالية لاتجاه مؤشر الدولار DXY وجلسة لندن.',
+          ],
+        );
+      default:
+        return const AdaptiveWeights();
+    }
+  }
+
+  /// Preload bundled asset brain seed once (non-fatal in pure unit tests)
+  static Future<void> ensureBundledSeedLoaded() async {
+    if (_assetSeedCache != null) return;
+    try {
+      final raw = await rootBundle.loadString('assets/quant_brain_seed.json');
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final wMap = (decoded['weights'] as Map<String, dynamic>?) ?? {};
+      final parsed = <String, AdaptiveWeights>{};
+      wMap.forEach((k, v) {
+        if (v is Map<String, dynamic>) {
+          parsed[k] = AdaptiveWeights.fromJson(v);
+        }
+      });
+      _assetSeedCache = parsed;
+    } catch (_) {
+      _assetSeedCache = {};
+    }
+  }
 
   String _profileKey(String symbol, String timeframe) {
     final cleanSym = symbol.toUpperCase().replaceAll('/', '').trim();
@@ -41,6 +161,7 @@ class AdaptiveLearningService {
   }
 
   Future<AdaptiveWeights> getWeights(String symbol, String timeframe) async {
+    await ensureBundledSeedLoaded();
     final key = _profileKey(symbol, timeframe);
     if (_memoryWeights.containsKey(key)) {
       return _memoryWeights[key]!;
@@ -57,9 +178,9 @@ class AdaptiveLearningService {
       } catch (_) {}
     }
 
-    const defaultWeights = AdaptiveWeights();
-    _memoryWeights[key] = defaultWeights;
-    return defaultWeights;
+    final starterWeights = _builtInPriorFor(key);
+    _memoryWeights[key] = starterWeights;
+    return starterWeights;
   }
 
   Future<void> saveWeights(String symbol, String timeframe, AdaptiveWeights weights) async {
@@ -346,10 +467,187 @@ class AdaptiveLearningService {
 ''';
   }
 
+  /// Export complete learned weights & trade journal to a shareable JSON Brain file
+  Future<String> exportBrainJson({bool pretty = true}) async {
+    await ensureBundledSeedLoaded();
+    final journal = await getJournal();
+    final Map<String, AdaptiveWeights> collected = {};
+
+    // Seed baseline profiles + in-memory learned weights
+    if (_assetSeedCache != null) {
+      collected.addAll(_assetSeedCache!);
+    }
+    collected.addAll(_memoryWeights);
+
+    // Pull all persisted weight profiles from SharedPreferences
+    final prefs = await _getPrefs();
+    if (prefs != null) {
+      for (final fullKey in prefs.getKeys()) {
+        if (fullKey.startsWith(_weightsKeyPrefix)) {
+          final profileKey = fullKey.substring(_weightsKeyPrefix.length);
+          final raw = prefs.getString(fullKey);
+          if (raw != null && raw.isNotEmpty) {
+            try {
+              collected[profileKey] = AdaptiveWeights.fromJson(
+                jsonDecode(raw) as Map<String, dynamic>,
+              );
+            } catch (_) {}
+          }
+        }
+      }
+    }
+
+    final int totalResolved =
+        journal.where((j) => j.status == 'WIN' || j.status == 'LOSS').length;
+
+    final payload = {
+      'schema': brainSchema,
+      'version': 1,
+      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'totalResolvedTrades': totalResolved,
+      'weights': collected.map((k, v) => MapEntry(k, v.toJson())),
+      'journal': journal.map((e) => e.toJson()).toList(),
+    };
+
+    return pretty
+        ? const JsonEncoder.withIndent('  ').convert(payload)
+        : jsonEncode(payload);
+  }
+
+  /// Import & restore (or smart-merge) a shared JSON Brain file
+  Future<BrainImportResult> importBrainJson(
+    String rawJson, {
+    bool merge = true,
+  }) async {
+    try {
+      final decoded = jsonDecode(rawJson.trim());
+      if (decoded is! Map<String, dynamic>) {
+        return const BrainImportResult(
+          ok: false,
+          message: 'صيغة الملف غير صالحة (يجب أن يكون كائن JSON).',
+        );
+      }
+      if (decoded['schema'] != brainSchema && !decoded.containsKey('weights')) {
+        return const BrainImportResult(
+          ok: false,
+          message: 'هذا الملف لا يخص ذاكرة AI TRADEX (schema غير مطابق).',
+        );
+      }
+
+      final prefs = await _getPrefs();
+      final rawWeightsMap = (decoded['weights'] as Map<String, dynamic>?) ?? {};
+      final rawJournal = (decoded['journal'] as List<dynamic>?) ?? const [];
+
+      if (!merge) {
+        _memoryWeights.clear();
+        _memoryJournal = [];
+        if (prefs != null) {
+          for (final k in prefs.getKeys().toList()) {
+            if (k.startsWith(_weightsKeyPrefix)) {
+              await prefs.remove(k);
+            }
+          }
+        }
+      }
+
+      int profileCount = 0;
+      for (final entry in rawWeightsMap.entries) {
+        if (entry.value is! Map<String, dynamic>) continue;
+        final importedW = AdaptiveWeights.fromJson(entry.value as Map<String, dynamic>);
+        final parts = entry.key.split(':');
+        if (parts.length != 2) continue;
+
+        final sym = parts[0];
+        final tf = parts[1];
+
+        if (merge) {
+          final existing = await getWeights(sym, tf);
+          final totalA = max(1, existing.totalTrades);
+          final totalB = max(1, importedW.totalTrades);
+          double blend(double a, double b) =>
+              (((a * totalA) + (b * totalB)) / (totalA + totalB)).clamp(0.30, 2.50);
+
+          final mergedNotes = <String>{
+            ...importedW.learnedNotes,
+            ...existing.learnedNotes,
+          }.take(8).toList();
+
+          final merged = AdaptiveWeights(
+            trendMtfWeight: blend(existing.trendMtfWeight, importedW.trendMtfWeight),
+            smcStructureWeight: blend(existing.smcStructureWeight, importedW.smcStructureWeight),
+            momentumWeight: blend(existing.momentumWeight, importedW.momentumWeight),
+            volumeFlowWeight: blend(existing.volumeFlowWeight, importedW.volumeFlowWeight),
+            liquiditySweepWeight: blend(existing.liquiditySweepWeight, importedW.liquiditySweepWeight),
+            macroWeight: blend(existing.macroWeight, importedW.macroWeight),
+            totalTrades: existing.totalTrades + importedW.totalTrades,
+            wins: existing.wins + importedW.wins,
+            losses: existing.losses + importedW.losses,
+            learnedNotes: mergedNotes,
+          );
+          await saveWeights(sym, tf, merged);
+        } else {
+          await saveWeights(sym, tf, importedW);
+        }
+        profileCount++;
+      }
+
+      final existingJournal = merge
+          ? List<RecordedTradePrediction>.from(await getJournal())
+          : <RecordedTradePrediction>[];
+      final existingIds = existingJournal.map((e) => e.id).toSet();
+      int addedTrades = 0;
+
+      for (final item in rawJournal) {
+        if (item is! Map<String, dynamic>) continue;
+        final pred = RecordedTradePrediction.fromJson(item);
+        if (!existingIds.contains(pred.id)) {
+          existingJournal.add(pred);
+          existingIds.add(pred.id);
+          addedTrades++;
+        }
+      }
+
+      existingJournal.sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
+      await _saveJournal(existingJournal);
+
+      return BrainImportResult(
+        ok: true,
+        message: merge
+            ? '✅ تم دمج $profileCount ملف أوزان و$addedTrades صفقة خبرة بنجاح.'
+            : '✅ تم استعادة $profileCount ملف أوزان و$addedTrades صفقة بالكامل.',
+        importedProfiles: profileCount,
+        importedTrades: addedTrades,
+      );
+    } catch (e) {
+      return BrainImportResult(
+        ok: false,
+        message: 'تعذر قراءة ملف الذكاء: $e',
+      );
+    }
+  }
+
+  /// Live summary stats of stored + seeded knowledge
+  Future<Map<String, dynamic>> getBrainSummary() async {
+    final journal = await getJournal();
+    final raw = await exportBrainJson(pretty: false);
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    final weightsCount = (decoded['weights'] as Map<String, dynamic>?)?.length ?? 0;
+    final resolved = journal.where((j) => j.status == 'WIN' || j.status == 'LOSS').toList();
+    final wins = resolved.where((j) => j.status == 'WIN').length;
+    return {
+      'profilesCount': weightsCount,
+      'journalCount': journal.length,
+      'resolvedCount': resolved.length,
+      'wins': wins,
+      'losses': resolved.length - wins,
+    };
+  }
+
   /// Helper for unit testing to clear in-memory caches cleanly
   static void resetInMemoryForTest() {
     _memoryWeights.clear();
     _memoryJournal.clear();
     _journalLoaded = false;
+    _assetSeedCache = {};
   }
 }

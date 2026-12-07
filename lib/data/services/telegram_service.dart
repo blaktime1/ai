@@ -54,6 +54,7 @@ class TelegramService {
     {'command': 'bot_on', 'description': 'تشغيل حلقة التداول التلقائي'},
     {'command': 'bot_off', 'description': 'إيقاف حلقة التداول التلقائي'},
     {'command': 'kill', 'description': 'طوارئ: إغلاق كل الصفقات وإيقاف البوت فوراً'},
+    {'command': 'backup_brain', 'description': 'إرسال ملف ذاكرة التعلّم الذاتي (.json) للحفظ والمشاركة'},
     {'command': 'help', 'description': 'دليل أوامر التحكم عن بُعد'},
   ];
 
@@ -67,6 +68,7 @@ class TelegramService {
 • /status — عرض الرصيد، السيولة، الربح اليومي، الإعدادات وحالة الاتصال
 • /positions — تفاصيل كل الصفقات المفتوحة والأوامر المعلقة مع الأرباح العائمة
 • /guards — فحص جلسة السوق الحالية (لندن/نيويورك) ودرع الأخبار الاقتصادية
+• /backup_brain — إرسال ملف ذاكرة التعلّم الذاتي (.json) لحفظه أو مشاركته مع جهاز آخر
 
 ⚡ <b>التحليل والسكالبينج الفوري:</b>
 • /scan — تحليل الزوج النشط حالياً في البوت
@@ -242,6 +244,45 @@ class TelegramService {
       );
     } catch (e) {
       return TelegramPollBatch(ok: false, error: '$e');
+    }
+  }
+
+  /// Upload a JSON Brain backup directly as a downloadable .json document in Telegram
+  Future<Map<String, dynamic>> sendDocumentJson({
+    required String botToken,
+    required String chatId,
+    required String filename,
+    required String jsonContent,
+    String caption = '🧠 نسخة ذاكرة التعلّم الذاتي (AI TRADEX)',
+  }) async {
+    final token = botToken.trim();
+    final chat = chatId.trim();
+    if (token.isEmpty || chat.isEmpty) {
+      return {'ok': false, 'message': 'أدخل Bot Token و Chat ID أولاً.'};
+    }
+
+    try {
+      final uri = Uri.parse('https://api.telegram.org/bot$token/sendDocument');
+      final req = http.MultipartRequest('POST', uri)
+        ..fields['chat_id'] = chat
+        ..fields['caption'] = caption
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            'document',
+            utf8.encode(jsonContent),
+            filename: filename,
+          ),
+        );
+      final streamed = await req.send().timeout(const Duration(seconds: 15));
+      if (streamed.statusCode == 200) {
+        return {'ok': true, 'message': '✅ تم إرسال ملف $filename إلى تليجرام بنجاح'};
+      }
+      return {
+        'ok': false,
+        'message': 'فشل إرسال الملف لتليجرام (${streamed.statusCode})',
+      };
+    } catch (e) {
+      return {'ok': false, 'message': 'تعذر رفع الملف لتليجرام: $e'};
     }
   }
 

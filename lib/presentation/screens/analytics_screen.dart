@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../data/models/learning_models.dart';
 import '../../data/services/adaptive_learning_service.dart';
 import '../providers/execution_provider.dart';
+import '../widgets/brain_portability_card.dart';
 
 class AnalyticsScreen extends StatefulWidget {
   const AnalyticsScreen({super.key});
@@ -433,6 +434,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     ],
                   ),
                 ),
+
+                const SizedBox(height: 16),
+
+                BrainPortabilityCard(onImported: _loadData),
 
                 const SizedBox(height: 28),
               ],

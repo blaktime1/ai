@@ -1,0 +1,92 @@
+{
+  "schema": "ai_tradex_brain_v1",
+  "version": 1,
+  "description": "AI TRADEX Built-In Calibrated Quantitative & Scalping Knowledge Seed",
+  "weights": {
+    "XAUUSD:scalp_5m": {
+      "trendMtfWeight": 1.38,
+      "smcStructureWeight": 1.32,
+      "momentumWeight": 0.90,
+      "volumeFlowWeight": 1.18,
+      "liquiditySweepWeight": 1.35,
+      "macroWeight": 1.15,
+      "totalTrades": 0,
+      "wins": 0,
+      "losses": 0,
+      "learnedNotes": [
+        "🏛️ معرفة مدمجة للذهب 5m: أولوية لاصطياد السيولة وتوافق DXY وتجنب التذبذب العرضي."
+      ]
+    },
+    "XAUUSD:scalp_1m": {
+      "trendMtfWeight": 1.35,
+      "smcStructureWeight": 1.25,
+      "momentumWeight": 0.85,
+      "volumeFlowWeight": 1.25,
+      "liquiditySweepWeight": 1.40,
+      "macroWeight": 1.10,
+      "totalTrades": 0,
+      "wins": 0,
+      "losses": 0,
+      "learnedNotes": [
+        "⚡ معرفة مدمجة للذهب 1m: تشديد فلتر السبريد والتركيز على ارتدادات VWAP وقت جلسة لندن/نيويورك."
+      ]
+    },
+    "XAUUSD:15m": {
+      "trendMtfWeight": 1.30,
+      "smcStructureWeight": 1.28,
+      "momentumWeight": 0.92,
+      "volumeFlowWeight": 1.10,
+      "liquiditySweepWeight": 1.25,
+      "macroWeight": 1.12,
+      "totalTrades": 0,
+      "wins": 0,
+      "losses": 0,
+      "learnedNotes": [
+        "📊 معرفة مدمجة للذهب 15m: احترام كتل الأوامر Order Blocks وعلاقة الذهب العكسية مع الدولار."
+      ]
+    },
+    "BTCUSDT:scalp_5m": {
+      "trendMtfWeight": 1.32,
+      "smcStructureWeight": 1.18,
+      "momentumWeight": 1.05,
+      "volumeFlowWeight": 1.28,
+      "liquiditySweepWeight": 1.25,
+      "macroWeight": 0.70,
+      "totalTrades": 0,
+      "wins": 0,
+      "losses": 0,
+      "learnedNotes": [
+        "₿ معرفة مدمجة للبيتكوين 5m: الاعتماد على عدم توازن دفتر الأوامر والـ Bollinger Squeeze."
+      ]
+    },
+    "BTCUSDT:15m": {
+      "trendMtfWeight": 1.30,
+      "smcStructureWeight": 1.22,
+      "momentumWeight": 1.02,
+      "volumeFlowWeight": 1.24,
+      "liquiditySweepWeight": 1.20,
+      "macroWeight": 0.75,
+      "totalTrades": 0,
+      "wins": 0,
+      "losses": 0,
+      "learnedNotes": [
+        "₿ معرفة مدمجة للبيتكوين 15m: متابعة توافق 1H/4H وجدران السيولة."
+      ]
+    },
+    "EURUSD:scalp_5m": {
+      "trendMtfWeight": 1.34,
+      "smcStructureWeight": 1.24,
+      "momentumWeight": 0.88,
+      "volumeFlowWeight": 1.05,
+      "liquiditySweepWeight": 1.30,
+      "macroWeight": 1.28,
+      "totalTrades": 0,
+      "wins": 0,
+      "losses": 0,
+      "learnedNotes": [
+        "💶 معرفة مدمجة لليورو 5m: حساسية عالية لاتجاه مؤشر الدولار DXY وجلسة لندن."
+      ]
+    }
+  },
+  "journal": []
+}
